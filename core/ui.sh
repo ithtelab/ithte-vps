@@ -601,7 +601,8 @@ ui_ssh_session_note() { # 实际端口 会话端口
 
 # awk 共用：execution_status（$16）+ type（$15）转中文。
 # 卡面以 execution_status 为准，grade 列只是选型记录，不代表运行方式。
-UI_AWK_STATUS='function status_zh(s,t){ if(s=="enabled") return "内置能力可执行"; if(s=="reviewed") return "官方最新版可执行（官方命令原样、原生交互）"; if(s=="restricted") return "官方最新版，运行前单独确认"; if(s=="reviewed-closed") return "已收录但不开放执行"; if(s=="disabled") return "高风险隔离，不提供执行"; return "未开放候选（计划接入，尚未开放执行）" }
+UI_AWK_STATUS='function pinned(id){ return (id=="lazydocker" || id=="dockcheck" || id=="gatus" || id=="docker-volume-backup") }
+function status_zh(s,t,id){ if(s=="restricted" && pinned(id)) return "固定版本，运行前单独确认"; if(s=="enabled") return "内置能力可执行"; if(s=="reviewed") return "官方最新版可执行（官方命令原样、原生交互）"; if(s=="restricted") return "官方最新版，运行前单独确认"; if(s=="reviewed-closed") return "已收录但不开放执行"; if(s=="disabled") return "高风险隔离，不提供执行"; return "未开放候选（计划接入，尚未开放执行）" }
 function status_short(s,t){ if(s=="enabled") return "内置可执行"; if(s=="reviewed") return "官方最新版可执行"; if(s=="restricted") return "单独确认后运行"; if(s=="reviewed-closed") return "已收录未开放"; if(s=="disabled") return "高风险隔离"; return "未开放候选" }'
 
 # 首页信息行：整行正文中灰一色；窄终端值折行续排不溢出。
@@ -819,11 +820,9 @@ ui_home() {
     fi
   fi
   if [ "$(ui_width)" -ge 50 ]; then
-    ui_home_info_row "TG" "https://t.me/JohnnyMsgBot"
-    ui_home_info_row "GitHub" "https://github.com/johnnyliat/vpsdazi"
+    ui_home_info_row "GitHub" "https://github.com/ithtelab/ithte-vps"
   else
-    ui_home_info_row "TG" "t.me/JohnnyMsgBot"
-    ui_home_info_row "GitHub" "johnnyliat/vpsdazi"
+    ui_home_info_row "GitHub" "ithtelab/ithte-vps"
   fi
   local _frame; _frame=$(ui_home_frame_right)
   if [ "$_frame" -ge 71 ]; then ui_rule $((_frame - 2)) 2; else ui_rule; fi
@@ -1005,18 +1004,20 @@ ui_tool_card() {
   cat=$(printf '%s' "$line" | cut -f2)
   if ui_tool_is_top "$id"; then top_label="（本类首选推荐）"; fi
   ui_rule
-  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v catname="$(ui_category_name "$cat")" -v top="$top_label" "$UI_AWK_STATUS"'{
+  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v prog="${TOOL_PROGRAM:-vpsdazi}" -v catname="$(ui_category_name "$cat")" -v top="$top_label" "$UI_AWK_STATUS"'{
     print "== " $3 "（" id "）" top " · " catname " =="
     print "干什么：" $7
     print "何时用：" $12
-    print "影响：" $11 "；成本：" $6 "；执行状态：" status_zh($16,$15)
+    print "影响：" $11 "；成本：" $6 "；执行状态：" status_zh($16,$15,$1)
     if ($16=="enabled" || $16=="reviewed" || $16=="restricted") {
       if (id=="xui" || id=="tcpfit" || id=="nodequality" || id=="netquality" || id=="warp" || id=="yabs")
-        print "开始提示：选 1 开始（运行前单独危险确认）；命令行 vpsdazi run " id
+        print "开始提示：选 1 开始（运行前单独危险确认）；命令行 " prog " run " id
+      else if (pinned(id))
+        print "开始提示：使用本机 Docker，操作前说明影响并确认。命令行 " prog " run " id
       else if (id=="tcpquality")
-        print "开始提示：选 1 开始（官方命令原样、原生流程，测速与报告当场询问）；命令行 vpsdazi run " id
+        print "开始提示：选 1 开始（官方命令原样、原生流程，测速与报告当场询问）；命令行 " prog " run " id
       else
-        print "开始提示：选 1 开始（直接运行，保留原生交互）；命令行 vpsdazi run " id
+        print "开始提示：选 1 开始（直接运行，保留原生交互）；命令行 " prog " run " id
     } else if ($16=="disabled") {
       print "开始提示：高风险隔离，不提供执行入口；这张卡只帮你判断，不要照着乱跑。"
     } else if ($16=="reviewed-closed") {
@@ -1033,13 +1034,13 @@ ui_tool_card_detail() {
   line=$(awk -F'\t' -v id="$id" '!/^#/ && $1==id{print; exit}' "$CATALOG_FILE")
   if [ -z "$line" ]; then echo "没找到工具：$id"; return 2; fi
   cat=$(printf '%s' "$line" | cut -f2)
-  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v catname="$(ui_category_name "$cat")" "$UI_AWK_STATUS"'{
+  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v prog="${TOOL_PROGRAM:-vpsdazi}" -v catname="$(ui_category_name "$cat")" "$UI_AWK_STATUS"'{
     type_zh=($15=="internal"?"内置":$15=="external"?"第三方":"未标注")
     risk=($17==""?"未标注":$17)
     reviewed=($18==""||$18=="unknown"||$18=="none"?"未标注":$18)
     print "== " $3 "（" id "）· 详细说明 =="
     print "分类：" catname "　来源类型：" type_zh
-    print "执行状态：" status_zh($16,$15) "（风险：" risk "；收录日期：" reviewed "）"
+    print "执行状态：" status_zh($16,$15,$1) "（风险：" risk "；收录日期：" reviewed "）"
     print "做什么：" $7
     print "有什么好处：" $10
     print "坏处和代价：" $11 "；成本：" $6
@@ -1053,13 +1054,15 @@ ui_tool_card_detail() {
     print "社区口碑查询日：" ($22==""?"资料不足":$22) "（无可靠数据标资料不足，不编造评分引用）"
     if ($16=="enabled" || $16=="reviewed" || $16=="restricted") {
       if (id=="xui" || id=="tcpfit" || id=="nodequality" || id=="netquality" || id=="warp" || id=="yabs") {
-        print "运行：vpsdazi run " id "（运行前单独危险确认，输入 y 才继续；官方最新版原生运行，会下载后续内容，报告以原生流程为准，耗时耗流量）"
+        print "运行：" prog " run " id "（运行前单独危险确认，输入 y 才继续；官方最新版原生运行，会下载后续内容，报告以原生流程为准，耗时耗流量）"
       } else if (id=="tcpquality") {
-        print "运行：vpsdazi run " id "（官方命令原样、原生流程，测速与报告当场询问）"
+        print "运行：" prog " run " id "（官方命令原样、原生流程，测速与报告当场询问）"
+      } else if (pinned(id)) {
+        print "运行：" prog " run " id "（需要本机 Docker，按需下载固定版本，操作前确认）"
       } else if ($15=="external") {
-        print "运行：vpsdazi run " id "（执行前还会说明影响并请你确认；第三方工具官方最新版原生运行）"
+        print "运行：" prog " run " id "（执行前还会说明影响并请你确认；第三方工具官方最新版原生运行）"
       } else {
-        print "运行：vpsdazi run " id "（执行前做能力检查并说明影响，确认后才执行）"
+        print "运行：" prog " run " id "（执行前做能力检查并说明影响，确认后才执行）"
       }
     } else if ($16=="disabled") {
       print "这个工具高风险隔离，不提供执行入口；说明卡只用来帮你判断，不要照着乱跑。"
@@ -1110,6 +1113,14 @@ ui_tool_card_detail() {
        echo "上传：综合测评报告以原生菜单选择为准" ;;
     caddy|nezha|ddns|restic|rclone) echo "二次下载：官方最新版发布资产，装到 /usr/local/bin"
        echo "上传：nezha 上报到你自己的面板、ddns 更新你的域名解析、restic/rclone 传到你配的存储、caddy 本机运行" ;;
+    lazydocker) echo "二次下载：临时下载并校验固定版本，客户端和引擎均需要 Docker 29 以上"
+       echo "上传：使用本机 Docker，容器管理操作可能影响业务" ;;
+    dockcheck) echo "二次下载：临时下载并校验 Dockcheck 和 regctl"
+       echo "上传：向镜像仓库查询名称与标签，不自动更新容器" ;;
+    gatus) echo "二次下载：按需拉取指定版本的 Gatus 镜像，部署需要 Docker 28 以上"
+       echo "上传：定期向指定目标发出 HTTPS 请求，面板只在本机监听" ;;
+    docker-volume-backup) echo "二次下载：按需拉取指定版本的备份镜像"
+       echo "上传：不上传备份，未加密的归档留在本机" ;;
     docker) echo "二次下载：用 Docker 官方 apt 源安装最新稳定版"
        echo "上传：本机运行，不生成在线报告" ;;
     acme) echo "二次下载：官方 master 最新版完整包；申请证书时联网到 Let's Encrypt"
@@ -1218,8 +1229,8 @@ ui_saved_tool_ids() {
   esac
   [ -n "$raw" ] || return 0
   printf '%s\n' "$raw" | while IFS= read -r id; do
-    [ -n "$id" ] || continue
-    if awk -F'\t' -v id="$id" '!/^#/ && $1==id{f=1} END{exit !f}' "$CATALOG_FILE"; then
+    state_tool_id_valid "$id" || continue
+    if awk -F'\t' -v id="$id" '!/^#/ && $1==id && ($16=="enabled" || $16=="reviewed" || $16=="restricted"){f=1} END{exit !f}' "$CATALOG_FILE"; then
       echo "$id"
     fi
   done | awk '!seen[$0]++'
@@ -1232,7 +1243,7 @@ ui_toolbox_saved() {
   if [ "$kind" = "fav" ]; then
     ui_title "我的收藏"
     if [ -z "$ids" ]; then
-      echo "暂无收藏。收藏办法：vpsdazi toolbox fav <工具ID>，例如 vpsdazi toolbox fav tcpquality。"
+      echo "暂无收藏。收藏办法：${TOOL_PROGRAM:-vpsdazi} toolbox fav <工具ID>，例如 ${TOOL_PROGRAM:-vpsdazi} toolbox fav tcpquality。"
       return 0
     fi
   else
@@ -1256,20 +1267,24 @@ ui_search_ids() {
     *面板打不开*|*面板*) q="面板" ;;
     *硬盘满*|*磁盘满*|*空间不足*) q="磁盘" ;;
     *IP脏*|*IP干净*|*查IP*) q="IP" ;;
-    *测速*|*带宽*) q="测速" ;;
+    *测速*) q="测速" ;;
+    *带宽*) q="带宽" ;;
     *备份*|*搬家*|*迁移*) q="备份" ;;
     *被爆破*|*防爆破*) q="Fail2ban" ;;
   esac
   # 先匹配度（ID/名称精确 > 名称包含 > 关键词 > 描述），再类内 priority 推荐度
-  awk -F'\t' -v q="$q" '
+  # 通过环境变量传入字面量，避免 awk -v 把用户输入中的反斜线解释为转义。
+  [[ -n $q ]] || return 0
+  TOOL_QUERY="$q" awk -F'\t' '
+    BEGIN {q=tolower(ENVIRON["TOOL_QUERY"])}
     !/^#/ {
       score=0
-      if ($1==q || $3==q) score=100
-      else if (index($3,q)) score=80
-      else if (index($1,q)) score=70
-      else if (index($9,q)) score=60
-      else if (index($7,q)) score=40
-      else if (index($12,q)) score=30
+      if (tolower($1)==q || tolower($3)==q) score=100
+      else if (index(tolower($3),q)) score=80
+      else if (index(tolower($1),q)) score=70
+      else if (index(tolower($9),q)) score=60
+      else if (index(tolower($7),q)) score=40
+      else if (index(tolower($12),q)) score=30
       if (score>0) printf "%d\t%d\t%s\n", score, ($19==""?999:$19), $1
     }' "$CATALOG_FILE" | sort -t "$(printf '\t')" -k1,1nr -k2,2n -k3,3 | cut -f3
 }
@@ -1284,7 +1299,7 @@ ui_toolbox_search() {
   echo "搜索「$q」的结果（状态在行末，未开放的不能执行）："
   # shellcheck disable=SC2086  # ID 无空格，按词拆分安全
   ui_tool_id_rows $ids
-  echo "看说明卡：vpsdazi toolbox <工具ID>；运行可执行工具：vpsdazi run <工具ID>。"
+  echo "看说明卡：${TOOL_PROGRAM:-vpsdazi} toolbox <工具ID>；运行可执行工具：${TOOL_PROGRAM:-vpsdazi} run <工具ID>。"
 }
 
 ui_history() {

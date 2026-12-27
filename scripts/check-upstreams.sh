@@ -44,7 +44,7 @@ while IFS=$'\t' read -r id _kind repo _version path_or_url _rest; do
     https://*)
       printf '%s|locks|%s|%s\n' "$id" "$repo" "$path_or_url" >> "$entries_file" ;;
     *)
-      echo "跳过 $id（locks 入口不是 URL：$path_or_url，官方 apt 源类由 tools 链接覆盖）"
+      echo "跳过 $id（locks 入口不是 URL：$path_or_url，官方 APT 源及容器镜像的项目链接由 tools 表覆盖）"
       skipped=$((skipped + 1)) ;;
   esac
 done < "$LOCKS"

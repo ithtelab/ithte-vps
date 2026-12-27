@@ -23,12 +23,12 @@ jobs:
       - name: bash -n
         run: |
           shopt -s nullglob
-          files=(bin/vpsdazi core/*.sh install.sh scripts/*.sh tests/*.sh)
+          files=(bin/vpsdazi bin/vp core/*.sh install.sh scripts/*.sh tests/*.sh)
           for f in "${files[@]}"; do bash -n "$f" || exit 1; done
       - name: shellcheck
         run: |
           shopt -s nullglob
-          files=(bin/vpsdazi core/*.sh install.sh scripts/*.sh tests/*.sh)
+          files=(bin/vpsdazi bin/vp core/*.sh install.sh scripts/*.sh tests/*.sh)
           for f in "${files[@]}"; do
             if [ "$f" = "bin/vpsdazi" ]; then shellcheck --exclude=SC1091 "$f" || exit 1
             else shellcheck -x "$f" || exit 1; fi
@@ -37,11 +37,10 @@ jobs:
         run: bash tests/run.sh
       - name: 一致性
         run: |
-          rows=$(awk -F'\t' '!/^#/{n++} END{print n}' catalog/tools.tsv)
-          [ "$rows" = "44" ] || { echo "目录应44实际$rows"; exit 1; }
+          bash tests/test-catalog.sh
           ver=$(sed -n 's/^VPSDAZI_VERSION="\(.*\)"/\1/p' bin/vpsdazi | head -n1)
           iver=$(sed -n 's/^VPSDAZI_RELEASE_VERSION="\(.*\)"/\1/p' install.sh | head -n1)
           cver=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGELOG.md | head -n1)
           [ -n "$ver" ] && [ "$iver" = "$ver" ] && [ "$cver" = "$ver" ] || { echo "版本不一致 bin=$ver install=$iver changelog=$cver"; exit 1; }
-          grep -qF "固定版本安装（推荐 $ver）" README.md || { echo "README 固定版版本号与 bin 不一致 $ver"; exit 1; }
+          grep -qF "vpsdazi 基础版本 $ver" README.md || { echo "README 基础版本号与 bin 不一致 $ver"; exit 1; }
           for doc in README.md CHANGELOG.md SECURITY.md docs/beginner-guide.md docs/recovery-guide.md; do [ -f "$doc" ] || { echo "缺公开文档 $doc"; exit 1; }; done

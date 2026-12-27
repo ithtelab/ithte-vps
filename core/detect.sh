@@ -1417,7 +1417,8 @@ detect_docker_published() {
   if ! command -v docker >/dev/null 2>&1; then
     D_DOCKER_PUBLISHED="unknown"; return 0
   fi
-  out=$(docker ps --format '{{.Ports}}' 2>/dev/null); rc=$?
+  # 端口检测只针对本机，不能因用户设置远程 context 而误报其他服务器的端口。
+  out=$(DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT='' docker ps --format '{{.Ports}}' 2>/dev/null); rc=$?
   if [ "$rc" -ne 0 ]; then
     D_DOCKER_PUBLISHED="unknown"; return 0
   fi

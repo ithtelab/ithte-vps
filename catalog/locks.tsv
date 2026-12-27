@@ -1,8 +1,6 @@
 # id	kind	repo	commit_or_version	path_or_url	sha256	args	env	impact	arch
-# 5.1.0 起本表只登记官方入口：commit_or_version 一律 latest（官方最推荐命令原样、
-# 最新版、不锁版本），sha256/env 留空不校验不注入；args 只留官方交互入口选择符
-# （Check.Place 的 -I/-N/-H），不加隐私/受限参数。path_or_url 为官方入口完整 URL；
-# 二进制的 {tag}/{version} 在运行时按官方 releases/latest 解析为最新版。
+# 原有官方入口沿用 latest 规则，{tag}/{version} 由 releases/latest 解析。
+# 新增独立下载按平台记录固定版本与 SHA-256，镜像同时登记版本与多架构索引 SHA-256。regctl 仅供 Dockcheck 使用。
 xui	script	MHSanaei/3x-ui	latest	https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh				官方 install.sh 无参安装/升级 3x-ui 最新版（装服务、生成随机面板账号密码和访问路径）；面板是管理入口，装完必须保护好端口和凭据	any
 sui	script	alireza0/s-ui	latest	https://raw.githubusercontent.com/alireza0/s-ui/master/install.sh				官方 install.sh 无参安装/升级 s-ui 最新版（sing-box 节点面板，装服务并生成面板入口）；面板是管理入口，装完必须保护好端口和凭据	any
 ipquality	script	xykt/IPQuality	latest	https://Check.Place		-I		官方交互入口 bash <(curl -Ls https://Check.Place) -I 原样运行；查询会向第三方数据源发送出口 IP，是否生成在线报告以原生菜单选择为准；少量流量，不改系统配置	any
@@ -32,3 +30,10 @@ restic	binary	restic/restic	latest	https://github.com/restic/restic/releases/dow
 rclone	binary	rclone/rclone	latest	https://downloads.rclone.org/{tag}/rclone-{tag}-linux-amd64.zip				官方最新版云存储传输，sync会删目标多余文件	x86_64
 rclone	binary	rclone/rclone	latest	https://downloads.rclone.org/{tag}/rclone-{tag}-linux-arm64.zip				官方最新版云存储传输，sync会删目标多余文件	aarch64
 docker	script	docker	latest	install.sh				官方 apt 源安装 Docker 最新稳定版，发布端口可能绕过 UFW	any
+lazydocker	binary	jesseduffield/lazydocker	v0.25.2	https://github.com/jesseduffield/lazydocker/releases/download/v0.25.2/lazydocker_0.25.2_Linux_x86_64.tar.gz	0d9dbfc26068b218e7ed84b104748cadc6e3cf733c0afd35465306fb39b9523c			临时运行交互界面，可修改本机容器和卷	x86_64
+lazydocker	binary	jesseduffield/lazydocker	v0.25.2	https://github.com/jesseduffield/lazydocker/releases/download/v0.25.2/lazydocker_0.25.2_Linux_arm64.tar.gz	005c38b685aaa557e7d646d83a3dadb5024340eeed8c6a2e1949eee6f530de23			临时运行交互界面，可修改本机容器和卷	aarch64
+dockcheck	script	mag37/dockcheck	v0.8.4	https://raw.githubusercontent.com/mag37/dockcheck/3b092ae3da569fc78d2ae3f338cf2428d6ba41d5/dockcheck.sh	16d235194927b64023cc5e95cb555702cb53ea639a943ed832d0d1710936f764			仅检查运行中容器的镜像更新，不更新或重建容器	any
+regctl	binary	regclient/regclient	v0.12.1	https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64	8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6			供 Dockcheck 查询镜像仓库，不独立提供入口	x86_64
+regctl	binary	regclient/regclient	v0.12.1	https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-arm64	b26f2e3dfee27037291766f2b43ad5f7d83f2799bc8829e35b3899ea91f4b3ad			供 Dockcheck 查询镜像仓库，不独立提供入口	aarch64
+gatus	image	TwiN/gatus	v5.38.0	ghcr.io/twin/gatus:v5.38.0	085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415			定期检查指定 HTTPS 地址，仅绑定本机回环地址	any
+docker-volume-backup	image	offen/docker-volume-backup	v2.52.0	offen/docker-volume-backup:v2.52.0	6ac397bdaaa6f4344fade24f1a34650f8e332802d4ef0bd86cbac4035883e18e			一次性备份一个本地卷，仅只读挂载源卷，不传入 Docker 套接字	any

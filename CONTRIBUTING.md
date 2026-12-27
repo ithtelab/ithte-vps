@@ -8,10 +8,10 @@
 
 | 任务 | 主要文件 | 同步检查 |
 | --- | --- | --- |
-| 菜单、编号、命令 | `bin/vpsdazi`、`core/ui.sh` | 交互菜单、CLI、帮助、窄屏、无色模式、终端样张 |
+| 菜单、编号、命令 | `bin/vp`、`core/vp.sh`、`bin/vpsdazi`、`core/ui.sh` | 交互菜单、CLI、帮助、窄屏、无色模式、终端样张 |
 | 检测与推荐 | `core/detect.sh`、`core/rules.sh` | 预览与执行依据、未知状态、已有业务保护 |
 | 初始化、恢复、记录 | `core/exec.sh`、`core/state.sh` | 进度键、事务锁、备份、恢复确认、断点续跑 |
-| 常用脚本 | `catalog/tools.tsv`、`catalog/locks.tsv`、`core/toolbox.sh` | 来源、分类、权限、平台、运行限制、搜索与收藏 |
+| 常用脚本 | `catalog/tools.tsv`、`catalog/locks.tsv`、`core/toolbox.sh`、`core/tools-*.sh` | 来源、分类、权限、平台、运行限制、搜索与收藏 |
 | 日常运维、诊断 | `core/commands.sh`、`core/diagnostics.sh` | 只读边界、参数检查、影响预览、错误反馈 |
 | 安装与升级 | `install.sh`、`scripts/`、`.github/workflows/` | 版本、固定提交、校验清单、更新提示、回退、卸载范围 |
 
@@ -20,15 +20,15 @@
 - `origin` 指向 [ithtelab/ithte-vps](https://github.com/ithtelab/ithte-vps)，`upstream` 指向 [johnnyliat/vpsdazi](https://github.com/johnnyliat/vpsdazi)。需要的上游修复单独引入，提交说明记录来源提交及兼容性验证，保留 MIT 署名。
 - 从 `main` 建短期分支。建议使用 `feat/主题`、`fix/主题`、`docs/主题`，示例为 `feat/traffic-by-process`。一次提交只解决一个问题，标题写清动作与对象，例如“工具箱：增加进程流量入口”。功能变更、批量排版、发布清单分开提交。
 - 文件使用 UTF-8、LF。TSV 保留真实制表符和空字段。文档写明已实现、计划中、尚未验证的边界。不要提交密钥、订阅链接、个人 IP、原始日志和未经脱敏的截图。
-- 设计期项目首页用 `.github/README.md`。根 `README.md` 和 `docs/` 随上游安装包保留。独立发行时统一首页、安装说明、帮助、截图和文档测试，移除重复入口。
+- 项目首页用 `.github/README.md`，完整说明在根 `README.md`。开发版用 `./bin/vp` 启动，远程安装保持关闭。兼容入口和九步初始化仍使用原有状态目录。
 
 ## 2. 收录一个新工具
 
 1. 用[工具提案](.github/ISSUE_TEMPLATE/tool.md)说明使用场景和现有功能差异。给出官方仓库、文档、许可、维护情况、支持的系统和架构。已有系统命令能完成时优先复用。
 2. 核对下载域名、更新方式、额外下载、依赖、管理员权限、外发数据、流量、写盘、端口和服务影响。涉及第三方程序时区分“链接到上游”“下载并执行”和“复制源码”，核对对应许可证。评估无法完成时保留在提案中。
-3. 分配稳定的英文工具 ID，不以菜单序号作为主键。按 `catalog/tools.tsv` 表头填写 22 列，核对第 16 列执行状态和第 19 列排序。外部入口按 `catalog/locks.tsv` 的 10 列登记来源与架构。当前上游采用 `latest`，该表不能证明第三方文件已固定版本或通过哈希校验。
+3. 分配稳定的英文工具 ID，不以菜单序号作为主键。按 `catalog/tools.tsv` 表头填写 22 列，核对第 16 列执行状态和第 19 列排序。外部入口按 `catalog/locks.tsv` 的 10 列登记来源与架构。原有 `latest` 条目沿用原有入口限制。新增独立程序按平台登记官方 URL 和 SHA-256，容器镜像按标签和官方多架构索引摘要登记。不要用同名标签替代摘要。
 4. 在统一执行入口处理依赖、权限、确认、返回码和结果复核。首页快捷方式、分类、搜索、收藏、最近使用、CLI 都引用同一 ID。未知或禁用条目不得执行，受限项保留相同确认。取消、输入结束、权限不足时均不修改系统。
-5. 核对 `tests/run.sh`、`tests/test-toolbox.sh` 和 `.github/workflows/ci.yml`。上游三处固定为 44 项，增删时同步核对预期集合、分类和状态，不能只改计数让测试通过。更新设计清单和用户帮助。
+5. 在 `tests/fixtures/catalog.tsv` 独立登记预期 ID、分类、排序与状态。运行 `bash tests/test-catalog.sh` 并核对新增工具的锁定规则、启动测试和交互退出路径。更新 `planning/TOOLBOX.md` 及用户帮助。
 
 下架时保留旧 ID 的解释，清理失效入口，验证旧收藏和历史记录可正常显示。不得复用已退役 ID 指代另一款工具。
 
@@ -41,6 +41,8 @@
 - 写操作按“读现状 → 显示影响 → 明确确认 → 备份 → 执行 → 复核 → 记录”处理。失败时说明恢复情况和剩余人工动作。SSH 与防火墙变更保留独立连接验证、超时保护及重启恢复，不能只依赖命令退出码。
 
 ## 4. 验证与合并
+
+按需工具的专项测试、交互验收步骤与未测范围见[九项工具验收记录](planning/VALIDATION.md)。
 
 按受影响范围记录结果，使用[变更模板](.github/PULL_REQUEST_TEMPLATE.md)。每次修复尽量先用回归测试重现问题。缺少的验证明确标为未测。
 

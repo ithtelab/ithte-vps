@@ -213,12 +213,20 @@ vpscmd_valid_url() {
     http://*|https://*) ;;
     *) return 1 ;;
   esac
-  case "$1" in *[[:space:]]*|*\"*|*\'*|*\`*|*\$*|*\;*|*\|*) return 1 ;; esac
-  local rest="${1#*://}"
-  local hostport="${rest%%/*}"
-  local host="${hostport%%:*}"
-  [ -n "$host" ] || return 1
-  vpscmd_valid_host "$host"
+  case "$1" in *[[:space:][:cntrl:]]*|*\\*|*\"*|*\'*|*\`*|*\$*|*\;*|*\|*) return 1 ;; esac
+  # 匹配完整的主机与可选端口。拒绝 user:password@host，允许带方括号的 IPv6。
+  local authority="${1#*://}" host port
+  local pattern='^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+)(:([0-9]+))?$'
+  authority="${authority%%[/?#]*}"
+  [[ $authority =~ $pattern ]] || return 1
+  host=${BASH_REMATCH[1]}
+  port=${BASH_REMATCH[3]:-}
+  if [ -n "$port" ]; then vpscmd_valid_port "$port" || return 1; fi
+  if [[ $host == \[* ]]; then
+    vpscmd_valid_ipv6 "${host:1:${#host}-2}"
+  else
+    vpscmd_valid_hostname "${host%.}"
+  fi
 }
 
 vpscmd_valid_package() { # Debian 包名：小写字母数字 + . + -，至少 2 字符
@@ -2798,24 +2806,98 @@ vpscmd_http_classify() { # $1=状态码 $2=耗时说明(可空)
     *) ui_notice "拿到 HTTP 状态码 $1，无法归类，请结合浏览器实际打开结果判断。" ;;
   esac
 }
+vpscmd_http_url() { # <输出变量> [网址]。先校验，再决定是否需要安装依赖。
+  local input
+  case "$#" in
+    1) vpscmd_read '网站地址（http/https，请勿输入密码或令牌，回车返回）： ' input || return 1 ;;
+    2) input="$2" ;;
+    *) ui_notice '一次仅接受一个网址，不接受其他参数。'; return 1 ;;
+  esac
+  [ -n "$input" ] || return 1
+  if ! vpscmd_valid_url "$input"; then
+    ui_notice '网址不合法。请输入 http:// 或 https:// 开头的网址，不要包含登录凭据。'
+    return 1
+  fi
+  printf -v "$1" '%s' "$input"
+}
+
+# curl 的五个时间点都从请求开始算。差值只用于分段，首字节和总耗时保留累计值。
+vpscmd_http_timings() { # <协议> <状态码及计时行>
+  LC_ALL=C awk -v scheme="$1" '
+    NF != 6 { exit 1 }
+    {
+      for (i=2; i<=6; i++) if ($i !~ /^[0-9]+([.][0-9]+)?$/) exit 1
+      dns=$2+0; tcp=$3+0; tls=$4+0; first=$5+0; total=$6+0
+      ready=(scheme=="https" ? tls : tcp)
+      if (tcp<dns || ready<tcp || ready<=0 || first<ready || total<first) exit 1
+      print "分段用时"
+      printf "  DNS 解析  %.2f ms\n", dns*1000
+      printf "  TCP 建连  %.2f ms\n", (tcp-dns)*1000
+      if (scheme=="https") printf "  TLS 握手  %.2f ms\n", (tls-tcp)*1000
+      else print "  TLS 握手  未使用（HTTP）"
+      printf "  请求等待  %.2f ms\n", (first-ready)*1000
+      printf "  响应传输  %.2f ms\n", (total-first)*1000
+      print "累计用时"
+      printf "  首字节    %.2f ms\n", first*1000
+      printf "  总耗时    %.2f ms\n", total*1000
+    }' <<< "$2"
+}
+
+vpscmd_http_probe() { # 仅接收 vpscmd_http_url 校验后的网址
+  local result rc=0 code reason
+  # -q 必须放第一位以忽略 curlrc。禁用 URL 展开，不跟随重定向。错误原文可能含查询参数。
+  result=$(LC_ALL=C curl -q -g -s --proto '=http,https' --disallow-username-in-url \
+    -o /dev/null -m 10 --max-filesize 8388608 \
+    -w '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' \
+    -- "$1" 2>/dev/null) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$rc" in
+      5|6) reason='域名或代理地址解析失败' ;;
+      7) reason='建立连接失败' ;;
+      28) reason='请求超时' ;;
+      35|60) reason='TLS 握手或证书校验失败' ;;
+      63) reason='响应超过 8 MiB 的下载限制' ;;
+      *) reason='未取得完整响应' ;;
+    esac
+    ui_notice "访问失败（curl 退出码 $rc）：$reason。"
+    return 1
+  fi
+  code="${result%% *}"
+  if [[ $result == *$'\n'* || ! $code =~ ^[1-5][0-9]{2}$ ]]; then
+    ui_notice '未取得有效的 HTTP 状态码，无法确认结果。'
+    return 1
+  fi
+  vpscmd_http_classify "$code" ''
+  if ! vpscmd_http_timings "${1%%:*}" "$result"; then
+    ui_notice '计时数据缺失或顺序异常，无法确认分段用时。'
+    return 1
+  fi
+  echo '本次 GET 不跟随重定向。请求等待包含网络往返和服务器处理时间。'
+  if [ -n "${http_proxy:-}${HTTPS_PROXY:-}${https_proxy:-}${ALL_PROXY:-}${all_proxy:-}" ]; then
+    ui_notice '检测到代理设置。如经代理，解析和建连可能针对代理，握手可能包含隧道协商。'
+  fi
+}
+
+# 仅工具箱入口允许确认后补齐 curl。日常运维保持只读，继续支持 wget。
+tool_http_timing() {
+  local url
+  vpscmd_http_url url "$@" || return 2
+  if [[ $url == https://* ]]; then
+    tool_require_commands curl ca-certificates || return $?
+  else
+    tool_require_commands curl || return $?
+  fi
+  vpscmd_http_probe "$url"
+}
+
 vpscmd_net_website() {
   local url
-  vpscmd_read "网站地址（http:// 或 https:// 开头）： " url || return 0
-  if ! vpscmd_valid_url "$url"; then
-    ui_notice "网址不合法（须以 http:// 或 https:// 开头），没有执行。"
-    return 0
-  fi
+  vpscmd_http_url url || return 0
   if vpscmd_have curl; then
-    local result rc code
-    result=$(curl -sS -o /dev/null -m 10 -w '%{http_code} %{time_total}' -- "$url" 2>&1)
-    rc=$?
-    code=$(printf '%s' "$result" | awk '{print $1}')
-    case "$code" in [0-9][0-9][0-9]) [ "$code" != "000" ] && { vpscmd_http_classify "$code" "总耗时 $(printf '%s' "$result" | awk '{print $2}') 秒"; return 0; } ;; esac
-    ui_notice "访问失败（curl 退出码 $rc）：$result"
-    ui_notice "没拿到 HTTP 状态码：可能是域名解析、连接、TLS 证书或对方服务器问题；Ping 通不等于网站能打开，反之亦然。"
+    vpscmd_http_probe "$url"
   elif vpscmd_have wget; then
     local wout wrc wcode
-    wout=$(timeout 15 wget -S --spider --timeout=10 --tries=1 -- "$url" 2>&1); wrc=$?
+    wout=$(timeout 15 wget --no-config --no-netrc -S --spider --max-redirect=0 --timeout=10 --tries=1 -- "$url" 2>&1); wrc=$?
     wcode=$(printf '%s\n' "$wout" | sed -n 's/.*HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -n1)
     case "$wcode" in [0-9][0-9][0-9]) vpscmd_http_classify "$wcode" ""; return 0 ;; esac
     ui_notice "访问失败或超时（wget 退出码 $wrc），没拿到 HTTP 状态码，无法确认是网络还是对方服务器问题。"

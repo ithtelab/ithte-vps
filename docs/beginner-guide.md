@@ -1,49 +1,38 @@
 # 新手使用指南
 
-第一次买 VPS，不知道该从哪里开始？这篇按实际使用顺序介绍 VPS搭子。已经熟悉 Linux 的话，可以直接查看 [首页的常用命令](../README.md#常用命令)。
+第一次买 VPS，不知道该从哪里开始？这篇按实际使用顺序介绍 iThte VPS。已经熟悉 Linux 的话，可以直接查看 [首页的常用命令](../README.md#常用命令)。
 
-## 1. 登录服务器并安装
+## 1. 从源码启动
 
-在自己的电脑上打开 PowerShell（Windows）或终端（macOS / Linux），也可以使用平时习惯的 SSH 客户端。用服务商提供的地址、账户、端口和认证方式登录。
-
-登录成功后，后面的安装命令都在**服务器终端**执行。普通管理用户先运行 `sudo -i`，需要已有 sudo 权限。如果已经是 root，不需要再切换。
-
-缺少 curl 时先安装：
+通过 SSH 登录自己管理的服务器。主菜单需要 root，普通管理用户先执行 `sudo -i`。使用 root 独占的工作目录并核对来源。需要预先安装 Git。
 
 ```bash
-apt-get update && apt-get install -y curl
+git clone https://github.com/ithtelab/ithte-vps.git
+cd ithte-vps
+export PATH="$PWD/bin:$PATH"
+./bin/vp
 ```
 
-安装 VPS搭子：
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh)
-```
-
-安装后打开主菜单，以后输入 `vpsdazi` 即可。安装工具本身不等于已经执行九步优化。
-
-想先了解安装器，可以先下载并阅读：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh -o vpsdazi-install.sh
-cat vpsdazi-install.sh
-```
-
-阅读后确认信任来源，再以 root 执行 `bash vpsdazi-install.sh`。
+开发版只需要运行源码。在同一个终端可以直接输入 `vp`。换一个登录窗口后，请从仓库根目录运行 `./bin/vp`，或重新设置上述命令搜索路径。打开首页不会自动执行九步配置。
 
 ## 2. 主菜单怎么选
 
 | 菜单 | 什么时候用 |
 | --- | --- |
-| [1] VPS 新机一条龙优化 | 刚买机器、补齐基础配置或复检已有配置 |
-| [2] VPS 常用脚本大合集 | 测 IP、测线路、测带宽、装面板、申请证书 |
-| [3] VPS 日常运维命令集 | 查状态、端口、服务、日志和系统问题 |
+| [1] 新机初始化 | 逐项检查和配置新机 |
+| [2] 常用脚本 | `S` 搜索、`F` 收藏、`R` 最近使用 |
+| [3] 日常运维 | 查状态、端口、服务、日志和系统问题 |
+| [4] 网络检测 | 看带宽、回程或网页分段计时 |
+| [5] 应用部署 | 管理本机容器、部署监测工具 |
+| [6] 安全管理 | 查看 SSH、公钥、防火墙、防爆破 |
+| [7] 备份与恢复 | 区分文件迁移、卷归档与历史配置恢复 |
+| [8] 工具箱设置 | 切换标题与配色、自检、查看版本说明 |
 
-普通菜单的推荐项通常在第一项，直接回车即可。重要修改以屏幕上明确标注的确认方式为准；不想修改时，选保持现状或跳过。`d` 详情入口以当前菜单提示为准。
+例如想查带宽，在常用脚本按 `S` 并输入“带宽”。输入结果编号运行，输入 `F1` 收藏第一项。新增工具询问是否安装时，直接回车会取消安装。原有脚本可能联网并自行补齐依赖，运行前请先阅读提示。
 
 ## 3. 新机一条龙怎么走
 
-先预览推荐方案：`vpsdazi check --plan`。正式进入后逐项选择，不会因为开始优化就一次修改所有配置。
+先预览推荐方案：`vp check --plan`。正式进入后逐项选择，不会因为开始优化就一次修改所有配置。
 
 | 步骤 | 需要知道的事情 |
 | --- | --- |
@@ -63,7 +52,7 @@ cat vpsdazi-install.sh
 
 ### A 窗口和 B 窗口
 
-- **A 窗口**：已经登录服务器、正在运行 VPS搭子的窗口。测试期间不要退出。
+- **A 窗口**：已经登录服务器、正在运行 iThte VPS的窗口。测试期间不要退出。
 - **B 窗口**：在自己的电脑另开 PowerShell 或终端，或在 SSH 客户端建立新的独立连接。
 
 下载私钥和测试登录的命令在 B 窗口运行，不要在 A 窗口连接服务器自己。程序会按所选设备给出对应指引；图形客户端或手机按文件传输、导入私钥的提示操作。
@@ -98,9 +87,9 @@ cat vpsdazi-install.sh
 可用命令：
 
 ```bash
-vpsdazi status         # 查看当前状态
-vpsdazi history        # 查看记录、备份与恢复入口
-vpsdazi doctor         # 检查程序
+vp status         # 查看当前状态
+vp history        # 查看记录、备份与恢复入口
+vp doctor         # 检查程序
 ```
 
 如有待重启提示，请在确认登录通道稳定、没有待恢复事务且业务允许后再重启。重新进入一条龙时先核对实际状态，已符合的项目不需要重复修改。
@@ -121,6 +110,6 @@ vpsdazi doctor         # 检查程序
 | 优化中断 | 重新连接后先检查是否存在待恢复事务，再选择续跑。 |
 | 系统配置异常 | 阅读 [备份与恢复指南](recovery-guide.md)。 |
 
-需要反馈时，可到 [GitHub Issues](https://github.com/johnnyliat/vpsdazi/issues) 提供系统版本、问题步骤和脱敏输出。不要公开密码、私钥或令牌。
+需要反馈时，可到 [GitHub Issues](https://github.com/ithtelab/ithte-vps/issues) 提供系统版本、问题步骤和脱敏输出。不要公开密码、私钥或令牌。
 
 [返回项目首页](../README.md)

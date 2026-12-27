@@ -182,71 +182,86 @@ _state_sha256() {
   if [ -n "$sum" ]; then echo "$sum"; else echo "none"; fi
 }
 
-state_favorites() {
-  local f
-  f="$(state_dir)/favorites.txt"
-  if [ -f "$f" ]; then cat "$f"; fi
+# 一次只接受完整的单个 ID。按行 grep 会把夹带换行的多条记录当成合法输入。
+state_tool_id_valid() {
+  local LC_ALL=C
+  [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]]
 }
 
-# 收藏是用户主动操作，只写状态目录；按稳定工具 ID 记录，不记菜单数字。
-# ID 必须是小写字母/数字/连字符，非法返回 2。加锁+临时文件原子更新+去重。
-state_add_favorite() {
-  local id="${1:-}" dir f tmp
-  if ! printf '%s' "$id" | grep -Eq '^[a-z0-9][a-z0-9-]*$'; then
-    echo "工具 ID 不合法：$id（只能是小写字母、数字和连字符）" >&2
-    return 2
-  fi
-  dir=$(state_ensure_dir) || return 1
-  f="$dir/favorites.txt"
-  _state_lock || return 1
-  touch "$f" 2>/dev/null
-  if grep -qx "$id" "$f" 2>/dev/null; then
-    _state_unlock
+_state_saved_file() {
+  local dir f
+  dir=$(state_dir) || return 1
+  case "$1" in
+    fav) f="$dir/favorites.txt" ;;
+    recent) f="$dir/recent.txt" ;;
+    *) return 2 ;;
+  esac
+  [ ! -L "$dir" ] && [ ! -L "$f" ] || return 1
+  [ ! -e "$f" ] || [ -f "$f" ] || return 1
+  printf '%s\n' "$f"
+}
+
+_state_saved_read() {
+  local f
+  f=$(_state_saved_file "$1") || return 1
+  # 防止 Bash 读取时自动去掉 NUL，把损坏的记录变成合法工具 ID。
+  if [ -f "$f" ]; then LC_ALL=C tr '\000' '?' < "$f"; fi
+}
+state_favorites() { _state_saved_read fav; }
+state_recent() { _state_saved_read recent; }
+
+# 固定文件、锁内重读，只按完整记录匹配。移除时允许清理损坏的单行，
+# 通过环境传递原文，避免 awk -v 展开反斜线。任何失败都保留原文件。
+_state_saved_write_locked() {
+  local kind="$1" op="$2" id="$3" f src=/dev/null tmp
+  f=$(_state_saved_file "$kind") || return 1
+  if [ -f "$f" ]; then src="$f"; fi
+  if [ "$op" = fav-add ] && grep -Fxq -- "$id" "$src"; then
     echo "已经收藏过了：$id"
     return 0
   fi
-  tmp=$(mktemp "$dir/.favorites.XXXXXX") || { _state_unlock; return 1; }
-  cat "$f" > "$tmp" 2>/dev/null
-  printf '%s\n' "$id" >> "$tmp"
-  chmod 600 "$tmp" 2>/dev/null
-  if ! mv "$tmp" "$f"; then
-    rm -f "$tmp"
-    _state_unlock
+  tmp=$(mktemp "${f%/*}/.$kind.XXXXXX") || return 1
+  if ! LC_ALL=C SAVED_ID="$id" awk -v op="$op" '
+    BEGIN {
+      id=ENVIRON["SAVED_ID"]
+      if (op=="recent-add") { print id; n=1 }
+    }
+    ("x" $0)==("x" id) { found=1; next }
+    length && !seen["x" $0]++ && (op!="recent-add" || n<10) { print; n++ }
+    END {
+      if (op=="fav-add") print id
+      if (op=="remove" && !found) exit 1
+    }
+  ' "$src" > "$tmp" || ! chmod 600 "$tmp" || ! mv -fT -- "$tmp" "$f"; then
+    rm -f -- "$tmp"
     return 1
   fi
-  _state_unlock
-  echo "已收藏：$id（记录在 $f）"
+  if [ "$op" = fav-add ]; then echo "已收藏：$id（记录在 $f）"; fi
 }
 
-state_recent() {
-  local f
-  f="$(state_dir)/recent.txt"
-  if [ -f "$f" ]; then cat "$f"; fi
+_state_saved_edit() {
+  local kind="$1" op="$2" id="$3" dir owned=0 rc=0
+  case "$kind/$op" in
+    fav/fav-add|recent/recent-add) state_tool_id_valid "$id" || return 2 ;;
+    fav/remove|recent/remove) [[ -n "$id" && "$id" != *$'\n'* ]] || return 2 ;;
+    *) return 2 ;;
+  esac
+  dir=$(state_dir) || return 1
+  [ ! -L "$dir/.lock" ] && [ ! -L "$dir/.lock.d" ] || return 1
+  if [ -z "$_STATE_LOCK_MODE" ]; then _state_lock || return 1; owned=1; fi
+  _state_saved_write_locked "$kind" "$op" "$id" || rc=$?
+  if [ "$owned" = 1 ]; then _state_unlock; fi
+  return "$rc"
 }
 
-# 记录一次最近使用：最近在前、去重、最多留 10 个。只写状态目录，
-# 加锁+临时文件原子更新（与收藏同一套）。ID 校验同收藏。
-state_record_recent() {
-  local id="${1:-}" dir f tmp
-  if ! printf '%s' "$id" | grep -Eq '^[a-z0-9][a-z0-9-]*$'; then
-    return 2
-  fi
-  dir=$(state_ensure_dir) || return 1
-  f="$dir/recent.txt"
-  _state_lock || return 1
-  tmp=$(mktemp "$dir/.recent.XXXXXX") || { _state_unlock; return 1; }
-  { printf '%s\n' "$id"
-    if [ -f "$f" ]; then grep -vx "$id" "$f" 2>/dev/null; fi
-  } | head -n 10 > "$tmp"
-  chmod 600 "$tmp" 2>/dev/null
-  if ! mv "$tmp" "$f"; then
-    rm -f "$tmp"
-    _state_unlock
-    return 1
-  fi
-  _state_unlock
-  return 0
+state_add_favorite() {
+  local rc=0
+  _state_saved_edit fav fav-add "${1:-}" || rc=$?
+  if [ "$rc" = 2 ]; then echo '工具 ID 不合法，只能是小写字母、数字和连字符。' >&2; fi
+  return "$rc"
 }
+state_record_recent() { _state_saved_edit recent recent-add "${1:-}"; }
+state_remove_saved() { _state_saved_edit "${1:-}" remove "${2:-}"; }
 
 
 # 追加一条变更历史：时间|module|action|detail。加锁追加，不改旧记录。

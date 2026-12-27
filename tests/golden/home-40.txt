@@ -10,8 +10,7 @@
            Disk: 40 GB（已用 20%）
   SSH     : 端口 22 密码: 已开
            UFW: 未启用
-  TG      : t.me/JohnnyMsgBot
-  GitHub  : johnnyliat/vpsdazi
+  GitHub  : ithtelab/ithte-vps
 ────────────────────────────────────────
 
   [1]  VPS 新机一条龙优化

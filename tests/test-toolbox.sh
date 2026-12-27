@@ -2,7 +2,7 @@
 # shellcheck disable=SC2015,SC2181
 # 桩函数与 D_* 字段由被测脚本间接消费，shellcheck 看不到调用点
 # shellcheck disable=SC2034,SC2317,SC2013,SC2016,SC2059,SC2030,SC2031
-# 工具箱测试：catalog 22 列 schema、官方入口登记表（latest 不锁版本）、
+# 工具箱测试：catalog 22 列 schema、官方入口登记表（原有 latest 与固定版本）、
 # tool_run 分发、官方入口原样运行、非 tty 拒绝。独立可运行，不真跑工具本身。
 set -u
 export VPSDAZI_TEST_MODE=1
@@ -27,8 +27,7 @@ if awk -F'\t' '!/^#/ && NF!=22 {exit 1} END{}' "$CATALOG" \
 else
   bad "catalog 表头与每行都是 22 列"
 fi
-rows=$(awk '!/^#/' "$CATALOG" | wc -l | tr -d ' ')
-if [ "$rows" -eq 44 ]; then ok "catalog 共 44 个工具"; else bad "catalog 共 44 个工具（实际 $rows）"; fi
+if bash "$ROOT/tests/test-catalog.sh"; then ok "工具目录与官方入口契约"; else bad "工具目录与官方入口契约"; fi
 if awk -F'\t' '!/^#/ {if (seen[$1]++) exit 1}' "$CATALOG"; then
   ok "工具 ID 唯一"
 else
@@ -52,7 +51,7 @@ fi
 # enabled 清单与契约一致
 for id in apt-base timezone-sync journal-limit swap-zram bbr ssh-key fail2ban \
           firewall-check apt-diagnose overview failed-services listeners nat-ipv6 \
-          dns-cert backup-local htop ncdu mtr iperf3 rsync vnstat; do
+          dns-cert backup-local htop ncdu mtr iperf3 rsync vnstat tmux btop lnav nethogs http-timing; do
   if awk -F'\t' -v id="$id" '$1==id && $15=="internal" && $16=="enabled" {f=1} END{exit !f}' "$CATALOG"; then
     ok "enabled 内置：$id"
   else
@@ -73,23 +72,27 @@ for id in dd-reinstall kernel-change; do
   fi
 done
 
-# ---------- 官方入口登记表（5.1.0：latest 不锁版本、不加参数） ----------
+# ---------- 官方入口登记表与运行时读取 ----------
 # shellcheck source=/dev/null
 . "$ROOT/core/toolbox.sh"
 export VPSDAZI_HOME="$ROOT"
 export CATALOG_FILE="$CATALOG"
 
-# 每个 reviewed/restricted 外部工具必须登记官方入口：version=latest、
-# sha256/env 留空（无锁定校验、无环境注入）、args 只许官方交互选择符。
-for id in $(awk -F'\t' '!/^#/ && $15=="external" && ($16=="reviewed" || $16=="restricted"){print $1}' "$CATALOG"); do
+# 使用实际读取函数核对外部工具及 Dockcheck 的 regctl 依赖。逐架构来源另由 test-catalog.sh 检查。
+for id in $(awk -F'\t' '!/^#/ && $15=="external" && ($16=="reviewed" || $16=="restricted"){print $1}' "$CATALOG") regctl; do
   ver=$(tool_lock_field "$id" commit); sha=$(tool_lock_field "$id" sha256)
   envv=$(tool_lock_field "$id" env); args=$(tool_lock_field "$id" args)
   url=$(tool_lock_field "$id" path)
-  if [ "$ver" = "latest" ] && [ -z "$sha" ] && [ -z "$envv" ]; then
-    ok "官方最新版无锁定sha/env：$id"
-  else
-    bad "官方最新版无锁定sha/env：$id（ver=$ver sha=$sha env=$envv）"
-  fi
+  case "$id" in
+    lazydocker|dockcheck|regctl|gatus|docker-volume-backup)
+      if [[ "$ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[0-9a-f]{64}$ && -z "$envv$args" ]]; then
+        ok "固定版本与 SHA-256：$id"
+      else bad "固定版本与 SHA-256：$id"; fi ;;
+    *)
+      if [ "$ver" = "latest" ] && [ -z "$sha" ] && [ -z "$envv" ]; then
+        ok "官方最新版无锁定sha/env：$id"
+      else bad "官方最新版无锁定sha/env：$id（ver=$ver sha=$sha env=$envv）"; fi ;;
+  esac
   case "$args" in
     ''|-I|-N|-H) ok "无受限参数（只许官方选择符）：$id [$args]" ;;
     *) bad "无受限参数：$id [$args]" ;;
@@ -99,7 +102,10 @@ for id in $(awk -F'\t' '!/^#/ && $15=="external" && ($16=="reviewed" || $16=="re
       if [ "$(tool_lock_field docker repo)" = "docker" ]; then
         case "$(tool_lock_field docker impact)" in *UFW*) ok "官方入口登记：docker（官方apt源）" ;; *) bad "官方入口登记：docker impact" ;; esac
       else bad "官方入口登记：docker"; fi ;;
-    nexttrace|speedtest|ecs|caddy|nezha|ddns|restic|rclone)
+    gatus|docker-volume-backup)
+      check "官方镜像类型：$id" test "$(tool_lock_field "$id" kind)" = image
+      if [[ "$url" == *:"$ver" ]]; then ok "镜像版本标签：$id"; else bad "镜像版本标签：$id"; fi ;;
+    nexttrace|speedtest|ecs|caddy|nezha|ddns|restic|rclone|lazydocker|regctl)
       nbin=$(awk -F'\t' -v id="$id" '!/^#/ && $1==id && $2=="binary" && ($10=="x86_64" || $10=="aarch64") {n++} END{print n+0}' "$ROOT/catalog/locks.tsv")
       if [ "$nbin" -eq 2 ]; then ok "官方入口登记双架构：$id"; else bad "官方入口登记双架构：$id（$nbin）"; fi ;;
     *)
@@ -109,7 +115,7 @@ for id in $(awk -F'\t' '!/^#/ && $15=="external" && ($16=="reviewed" || $16=="re
       esac ;;
   esac
 done
-# 官方入口与参数逐项核对（IPQuality -I 交互、其余无参；入口按域名/路径片段核对）
+# 官方入口与选择符逐项核对
 case "$(tool_lock_field ipquality path)" in *Check.Place*) ipq_url=ok ;; *) ipq_url=bad ;; esac
 [ "$(tool_lock_field ipquality args)" = "-I" ] && [ "$ipq_url" = ok ] \
   && ok "ipquality 官方交互入口 Check.Place -I" || bad "ipquality 官方交互入口 -I"
@@ -393,10 +399,10 @@ mkdir -p "$VPSDAZI_STATE_DIR"
 BIN=(bash "$ROOT/bin/vpsdazi")
 
 out=$("${BIN[@]}" toolbox)
-for name in "常用精选" "[1] 3x-ui" "[9] Speedtest CLI" "[10] acme.sh" \
+for name in "常用精选" "[1] 3x-ui" "[5] Docker" "[6] vnStat" "[9] Speedtest CLI" "[10] acme.sh" \
             "[11] 系统状态与磁盘" "[12] 网络检测与测速" "[13] 整机与硬件测评" \
             "[14] SSH 与安全防护" "[15] 面板与应用安装" "[16] 内存与网络调优" \
-            "[17] 域名与 TLS 证书" "[18] 备份与数据迁移" "[0] 返回首页"; do
+            "[17] 域名与 TLS 证书" "[18] 备份与数据迁移" "[F] 收藏" "[R] 最近" "[S] 搜索" "[0] 返回首页"; do
   case "$out" in *"$name"*) ok "工具箱总览含：$name" ;; *) bad "工具箱总览含：$name" ;; esac
 done
 for gone in 三大类 第一类 第二类 第三类 子类 "a/b/c" "a 开机调优"; do
@@ -405,21 +411,23 @@ done
 
 out=$("${BIN[@]}" toolbox 12)
 case "$out" in *"NetQuality"*) ok "分类12列可执行 netquality" ;; *) bad "分类12列可执行 netquality" ;; esac
-case "$out" in *IPQuality*|*TcpQuality*|*NextTrace*|*Speedtest*) bad "分类12常用不重复出现" ;; *) ok "分类12常用不重复出现" ;; esac
+for name in "IPQuality · 快捷 02" "TcpQuality · 快捷 03" "vnStat · 快捷 06" "流媒体解锁检测 (RegionRestrictionCheck) · 快捷 07" "NextTrace · 快捷 08" "Speedtest CLI · 快捷 09"; do
+  case "$out" in *"$name"*) ok "分类12含 $name" ;; *) bad "分类12含 $name" ;; esac
+done
 case "$out" in *vnStat*iperf3*) ok "分类12含 iperf3/vnStat" ;; *) bad "分类12含 iperf3/vnStat" ;; esac
 case "$out" in *backtrace*|*AutoTrace*) bad "分类12不混排计划接入" ;; *) ok "分类12不混排计划接入" ;; esac
 out=$("${BIN[@]}" toolbox 13)
 case "$out" in *"整机与硬件测评"*"YABS"*"融合怪 ECS"*) ok "toolbox 13 列 YABS/ECS" ;; *) bad "toolbox 13 列 YABS/ECS" ;; esac
-case "$out" in *NodeQuality*) bad "分类13常用不重复 NodeQuality" ;; *) ok "分类13常用不重复 NodeQuality" ;; esac
+case "$out" in *"NodeQuality · 快捷 04"*) ok "分类13含 NodeQuality 快捷编号" ;; *) bad "分类13含 NodeQuality 快捷编号" ;; esac
 case "$out" in *HardwareQuality*) ok "分类13含 HardwareQuality" ;; *) bad "分类13含 HardwareQuality" ;; esac
 out=$("${BIN[@]}" toolbox 15)
 case "$out" in *"Caddy"*"Docker"*"哪吒监控"*) ok "分类15列 Docker/Caddy/哪吒" ;; *) bad "分类15列 Docker/Caddy/哪吒" ;; esac
-case "$out" in *3x-ui*) bad "分类15常用不重复 3x-ui" ;; *) ok "分类15常用不重复 3x-ui" ;; esac
+case "$out" in *"3x-ui · 快捷 01"*"Docker · 快捷 05"*) ok "分类15含 3x-ui/Docker 快捷编号" ;; *) bad "分类15含 3x-ui/Docker 快捷编号" ;; esac
 case "$out" in *s-ui*) ok "分类15含 s-ui" ;; *) bad "分类15含 s-ui" ;; esac
 out=$("${BIN[@]}" toolbox 16)
-case "$out" in *tcpfit*|*WARP*) bad "分类16常用不重复 tcpfit/WARP" ;; *) ok "分类16常用不重复 tcpfit/WARP" ;; esac
+case "$out" in *tcpfit*"Cloudflare WARP"*) ok "分类16保留 tcpfit/WARP" ;; *) bad "分类16保留 tcpfit/WARP" ;; esac
 out=$("${BIN[@]}" toolbox 17)
-case "$out" in *acme.sh*) bad "分类17常用不重复 acme.sh" ;; *) ok "分类17常用不重复 acme.sh" ;; esac
+case "$out" in *"acme.sh · 快捷 10"*) ok "分类17含 acme.sh 快捷编号" ;; *) bad "分类17含 acme.sh 快捷编号" ;; esac
 out=$("${BIN[@]}" toolbox candidates)
 case "$out" in *dd-reinstall*kernel-change*高风险隔离*) ok "候选库只剩高风险隔离" ;; *) bad "候选库只剩高风险隔离" ;; esac
 case "$out" in *yabs*|*unlock-media*|*warp*) bad "候选库不含已开放工具" ;; *) ok "候选库不含已开放工具" ;; esac
@@ -452,7 +460,7 @@ out=$(VPSDAZI_SYSROOT="$TMP/sysroot" "${BIN[@]}" run warp </dev/null 2>&1); rc=$
 if [ "$rc" -eq 2 ]; then ok "run warp 非tty拒绝"; else bad "run warp 非tty拒绝（实际 $rc）"; fi
 case "$out" in *"不是交互终端"*) ok "run warp 非tty说明原因" ;; *) bad "run warp 非tty说明原因" ;; esac
 # 新增开放工具非 tty 一律拒绝，不下载不执行
-for nid in yabs ecs docker caddy nezha ddns restic rclone acme sui; do
+for nid in yabs ecs docker caddy nezha ddns restic rclone acme sui lazydocker dockcheck gatus docker-volume-backup tmux btop lnav nethogs; do
   out=$(VPSDAZI_SYSROOT="$TMP/sysroot" "${BIN[@]}" run "$nid" </dev/null 2>&1); rc=$?
   if [ "$rc" -eq 2 ]; then ok "run $nid 非tty拒绝"; else bad "run $nid 非tty拒绝（实际 $rc）"; fi
   case "$out" in *"交互终端"*) ok "run $nid 非tty说明" ;; *) bad "run $nid 非tty说明" ;; esac
@@ -627,9 +635,9 @@ export VPSDAZI_STATE_DIR="$TMP/sort-state"
 mkdir -p "$VPSDAZI_STATE_DIR"
 # 常用固定顺序不被 priority/stars 调位
 out=$("${BIN[@]}" toolbox)
-fav_order=$(printf '%s\n' "$out" | sed -n 's/^  \[[1-5]\] \([^ ]*\).*/\1/p' | head -5 | paste -sd, -)
-if [ "$fav_order" = "3x-ui,IPQuality,TcpQuality,NodeQuality,tcpfit" ]; then
-  ok "常用固定顺序 xui/ipquality/tcpquality/nodequality/tcpfit"
+fav_order=$(printf '%s\n' "$out" | sed -nE 's/^  \[([1-9]|10)\] ([^ ]*).*/\2/p' | paste -sd, -)
+if [ "$fav_order" = "3x-ui,IPQuality,TcpQuality,NodeQuality,Docker,vnStat,流媒体解锁检测,NextTrace,Speedtest,acme.sh" ]; then
+  ok "常用十项固定顺序"
 else
   bad "常用固定顺序（实际 $fav_order）"
 fi
@@ -642,7 +650,7 @@ grep '^#' "$CATALOG" > "$TMP/shuffled.tsv"
 grep -v '^#' "$CATALOG" | sort -r >> "$TMP/shuffled.tsv"
 ids_orig=$(CATALOG_FILE="$CATALOG" VPSDAZI_HOME="$ROOT" bash -c '. "$1/core/ui.sh"; ui_category_tool_ids 3' _ "$ROOT" | paste -sd, -)
 ids_shuf=$(CATALOG_FILE="$TMP/shuffled.tsv" VPSDAZI_HOME="$ROOT" bash -c '. "$1/core/ui.sh"; ui_category_tool_ids 3' _ "$ROOT" | paste -sd, -)
-if [ "$ids_orig" = "tcpquality,netquality,mtr,vnstat,iperf3,nexttrace,nat-ipv6,speedtest" ] && [ "$ids_shuf" = "$ids_orig" ]; then
+if [ "$ids_orig" = "tcpquality,netquality,mtr,vnstat,nethogs,iperf3,http-timing,nexttrace,nat-ipv6,speedtest" ] && [ "$ids_shuf" = "$ids_orig" ]; then
   ok "类内排序稳定不依赖TSV行序"
 else
   bad "类内排序稳定不依赖TSV行序（orig=$ids_orig shuf=$ids_shuf）"

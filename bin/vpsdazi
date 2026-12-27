@@ -67,6 +67,16 @@ fi
 . "$VPSDAZI_HOME/core/ui.sh"
 # shellcheck source=core/commands.sh
 . "$VPSDAZI_HOME/core/commands.sh"
+# shellcheck source=core/tools-runtime.sh
+. "$VPSDAZI_HOME/core/tools-runtime.sh"
+# shellcheck source=core/tools-terminal.sh
+. "$VPSDAZI_HOME/core/tools-terminal.sh"
+# shellcheck source=core/tools-docker-cli.sh
+. "$VPSDAZI_HOME/core/tools-docker-cli.sh"
+# shellcheck source=core/tools-containers.sh
+. "$VPSDAZI_HOME/core/tools-containers.sh"
+# shellcheck source=core/tools-library.sh
+. "$VPSDAZI_HOME/core/tools-library.sh"
 
 # 生产环境清危险开关：外部环境不得跳过危险确认/改 acme 目录
 if [ "${VPSDAZI_TEST_MODE:-}" != "1" ]; then unset VPSDAZI_SKIP_DANGER_CONFIRM ACME_HOME; fi
@@ -78,10 +88,10 @@ VPS 搭子 · VPS 新机一条龙优化，VPS 常用脚本大合集，VPS 日常
   vpsdazi check           逐项优化（交互、需 root）
   vpsdazi toolbox         查看常用工具与八类目录
   vpsdazi commands        打开VPS 日常运维命令集（需 root）
-  vpsdazi toolbox 11-18   查看分类（常用精选不在分类里重复）
+  vpsdazi toolbox 11-18   查看分类（含常用精选的快捷编号）
   vpsdazi toolbox 20|21   候选库/高风险说明（仅命令行，不进交互菜单）
-  vpsdazi toolbox search <词>  按词搜索工具（仅命令行）
-  vpsdazi toolbox detail <工具ID> / fav / recent  说明卡/收藏/最近使用（仅命令行）
+  vpsdazi toolbox search <词>  按词搜索工具（菜单按 S）
+  vpsdazi toolbox detail <工具ID> / fav / recent  说明卡/收藏/最近使用（菜单按 F 或 R）
   vpsdazi run <ID>        启动工具（同一安全门禁）
   vpsdazi status          只读状态
   vpsdazi doctor          程序自检
@@ -96,7 +106,7 @@ EOF
 }
 
 # Main menus: catalogue-backed, common positions are stable.
-menu_common_ids=(xui ipquality tcpquality nodequality tcpfit warp unlock-media nexttrace speedtest acme)
+menu_common_ids=(xui ipquality tcpquality nodequality docker vnstat unlock-media nexttrace speedtest acme)
 menu_group_title() {
   case "$1" in
     11) echo '系统状态与磁盘' ;; 12) echo '网络检测与测速' ;;
@@ -108,8 +118,7 @@ menu_group_title() {
 menu_group_cats() {
   case "$1" in 11) echo 01;; 12) echo '02|03';; 13) echo 04;; 14) echo 05;; 15) echo 06;; 16) echo 07;; 17) echo 08;; 18) echo 09;; *) return 2;; esac
 }
-# 常用精选编号（01-10）；不在常用里返回 1。菜单去重：每个工具只留
-# 一个入口，常用 10 个只在常用精选出现，分类页过滤掉它们。
+# 精选是快捷方式。分类始终列全，标记同一工具对应的快捷编号。
 menu_common_no() {
   local i
   for i in "${!menu_common_ids[@]}"; do
@@ -121,28 +130,30 @@ menu_group_ids() {
   local cats
   cats=$(menu_group_cats "$1") || return 2
   awk -F '\t' -v cats="^($cats)$" '!/^#/ && $2~cats && ($16=="enabled" || $16=="reviewed" || $16=="restricted") {print $19 "\t" $1}' "$CATALOG_FILE" | sort -n | cut -f2 | while IFS= read -r id; do
-    menu_common_no "$id" >/dev/null && continue
     tool_front_available "$id" && printf '%s\n' "$id"
   done
 }
 # 分类页渲染（交互菜单与 CLI toolbox 11-18 共用同一份，避免两处漂移）：
-# 分类页只列不在常用精选里的本类工具，每个工具只有一个入口。
 # 可选 ID 写入全局数组 menu_group_current_ids 供交互选择对应。
 menu_group_current_ids=()
 menu_render_group() {
-  local group="$1" n id
+  local group="$1" n shortcut suffix
   local -a ids=()
   mapfile -t ids < <(menu_group_ids "$group")
   menu_group_current_ids=("${ids[@]}")
   ui_title_compact "$(menu_group_title "$group")"
-  for n in "${!ids[@]}"; do menu_tool_row "$((n + 1))" "${ids[n]}"; done
+  for n in "${!ids[@]}"; do
+    suffix=''
+    if shortcut=$(menu_common_no "${ids[n]}"); then suffix=" · 快捷 $shortcut"; fi
+    menu_tool_row "$((n + 1))" "${ids[n]}" "$suffix"
+  done
 }
 menu_tool_row() {
   # 列表页只显示一句短说明（catalog 第 10 列）；详细说明选中后显示。
   local n="$1" id="$2" name desc line
   line=$(tool_catalog_line "$id")
   name=$(cut -f3 <<< "$line"); desc=$(cut -f10 <<< "$line")
-  ui_tool_item "$n" "$name" "$desc"
+  ui_tool_item "$n" "$name${3:-}" "$desc"
 }
 # 选中编号后、启动前显示详细说明与操作提醒，不堆在列表页。
 menu_tool_detail() {
@@ -155,6 +166,8 @@ menu_tool_detail() {
   ui_wrap_text "做什么：$desc" 2
   ui_wrap_text "适合：$suit" 2
   case "$id" in
+    tmux|btop|nethogs|lnav|http-timing|lazydocker|dockcheck|gatus|docker-volume-backup)
+      remind="提醒：$(cut -f11 <<< "$line")" ;;
     warp) remind='提醒：会改变出口 IP 和路由，新手选非全局模式最稳。' ;;
     # unlock-media 的退出提醒已在 catalog 介绍里写明，不再重复刷一遍
     nodequality) remind='提醒：上游四问一路回车是默认；耗时耗流量，会上传生成在线报告。' ;;
@@ -170,7 +183,11 @@ menu_tool_detail() {
   echo ""
 }
 menu_toolbox_home() {
-  ui_title_compact 'VPS 常用脚本大合集'
+  if [[ ${VP_SOURCE_MODE:-0} == 1 ]]; then
+    ui_title_compact 'iThte VPS · 常用脚本'
+  else
+    ui_title_compact 'VPS 常用脚本大合集'
+  fi
   ui_section '常用精选'
   local i
   for i in "${!menu_common_ids[@]}"; do menu_tool_row "$((i+1))" "${menu_common_ids[i]}"; done
@@ -188,6 +205,7 @@ menu_toolbox_home() {
     for i in 11 12 13 14 15 16 17 18; do ui_menu_item "$i" "$(menu_group_title "$i")" ''; done
   fi
   echo ""
+  ui_wrap_text '[F] 收藏   [R] 最近   [S] 搜索' 2
   ui_menu_item 0 '返回首页' ''
   echo ""
 }
@@ -202,7 +220,7 @@ menu_toolbox_cat() {
   while true; do
     ui_clear; menu_render_group "$group"
     ids=("${menu_group_current_ids[@]}")
-    echo ""; ui_menu_item 0 '返回脚本合集' ''; echo ""
+    echo ""; ui_menu_item 0 "${2:-返回脚本合集}" ''; echo ""
     while true; do
       ui_prompt '请选择：'; IFS= read -r input || return 0
       # 空回车（连按两下回车、暂停后多按一下）静默重问，不当取消/报错
@@ -224,6 +242,11 @@ menu_toolbox() {
     while true; do
       ui_prompt '请选择：'; IFS= read -r input || return 0
       [ -z "$input" ] && continue
+      case "$input" in
+        f|F) menu_tool_library fav; break ;;
+        r|R) menu_tool_library recent; break ;;
+        s|S) menu_tool_library search; break ;;
+      esac
       n=$(menu_number "$input") || n=-1
       case "$n" in
         0) return 0 ;;
@@ -232,7 +255,7 @@ menu_toolbox() {
           menu_tool_detail "$id"
           tool_run "$id" || true; ui_pause; break ;;
         11|12|13|14|15|16|17|18) menu_toolbox_cat "$n"; break ;;
-        *) ui_notice '请输入列表中的数字，0 返回。' ;;
+        *) ui_notice '请输入列表中的数字或 F、R、S，0 返回。' ;;
       esac
     done
   done
@@ -281,7 +304,7 @@ cmd_doctor() {
   echo "版本：$VPSDAZI_VERSION"
   echo "程序目录：$VPSDAZI_HOME"
   local f
-  for f in bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh catalog/tools.tsv catalog/locks.tsv; do
+  for f in bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh core/tools-runtime.sh core/tools-terminal.sh core/tools-docker-cli.sh core/tools-containers.sh core/tools-library.sh core/vp.sh bin/vp catalog/tools.tsv catalog/locks.tsv; do
     if [ -f "$VPSDAZI_HOME/$f" ]; then echo "  文件 $f：存在"; else echo "  文件 $f：缺失（安装不完整，重跑一行安装修复）"; fi
   done
   echo "状态目录：$(state_dir)"
@@ -615,19 +638,12 @@ menu_main() {
     done
   done
 }
-# 更新搭子本身：update --check 只查看发行入口；真正更新重跑一行安装，
-# 安装器固定 commit 并逐文件校验，不悄悄替换正在运行的代码。
+# 源码阶段无远程安装版。兼容入口也不能把用户引回上游安装器。
 cmd_update() {
-  local install_cmd='bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh)'
-  if [ "${1:-}" = '--check' ]; then
-    echo "当前版本：$VPSDAZI_VERSION。发行入口是 main 分支的一行安装（固定 commit 并逐文件校验），不走 Releases。"
-    echo "打开菜单时每天联网查一次有没有新版，只提示一行、不会自动更新，也不收集机器信息；不想查就设 VPSDAZI_NO_UPDATE_CHECK=1。"
-    echo "$install_cmd"
-    return 0
-  fi
-  echo "更新方式：重跑一行安装命令主动更新到固定版本；vpsdazi update --check 只查看发行入口，不会更新。"
-  echo "$install_cmd"
-  return 2
+  echo "iThte VPS 源码版（基础版本 $VPSDAZI_VERSION）"
+  echo "https://github.com/ithtelab/ithte-vps"
+  echo "独立发行前请查看仓库变更，不会自动更新。"
+  [ "${1:-}" = '--check' ] || return 2
 }
 main() {
   local cmd="${1:-}"
@@ -655,11 +671,14 @@ main() {
         20) ui_toolbox_candidates reference ;;
         21|high-risk) ui_toolbox_candidates disabled ;;
         candidates) ui_toolbox_candidates all ;;
-        search) [ -n "${3:-}" ] || { echo "用法：vpsdazi toolbox search <词>"; return 2; }; ui_toolbox_search "$3" ;;
-        detail) [ -n "${3:-}" ] || { echo "用法：vpsdazi toolbox detail <工具ID>"; return 2; }; ui_tool_card_detail "$3" ;;
+        search) [ -n "${3:-}" ] || { echo "用法：$TOOL_PROGRAM toolbox search <词>"; return 2; }; ui_toolbox_search "$3" ;;
+        detail) [ -n "${3:-}" ] || { echo "用法：$TOOL_PROGRAM toolbox detail <工具ID>"; return 2; }; ui_tool_card_detail "$3" ;;
         fav) if [ -z "${3:-}" ]; then ui_toolbox_saved fav;
              else
-               awk -F'\t' -v id="$3" '!/^#/ && $1==id{f=1} END{exit !f}' "$CATALOG_FILE" || { echo "没找到工具：$3"; return 2; }
+               if ! state_tool_id_valid "$3" || ! tool_front_available "$3"; then
+                 echo '工具不存在或当前未开放，未收藏。' >&2
+                 return 2
+               fi
                state_add_favorite "$3"
              fi ;;
         recent) ui_toolbox_saved recent ;;
@@ -669,7 +688,7 @@ main() {
       esac
       ;;
     run)
-      [ -n "${2:-}" ] || { echo "用法：vpsdazi run <工具ID>，例如 vpsdazi run ipquality"; return 2; }
+      [ -n "${2:-}" ] || { echo "用法：$TOOL_PROGRAM run <工具ID>，例如 $TOOL_PROGRAM run ipquality"; return 2; }
       shift
       tool_run "$@"
       ;;
@@ -691,4 +710,15 @@ main() {
   esac
 }
 
-main "$@"
+VP_SOURCE_MODE=0
+TOOL_PROGRAM=vpsdazi
+if [[ ${1:-} == --ithte-vps ]]; then
+  shift
+  VP_SOURCE_MODE=1
+  TOOL_PROGRAM=vp
+  # shellcheck source=core/vp.sh
+  . "$VPSDAZI_HOME/core/vp.sh"
+  vp_main "$@"
+else
+  main "$@"
+fi

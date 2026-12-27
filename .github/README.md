@@ -1,33 +1,54 @@
 # iThte VPS
 
-面向 Debian 和 Ubuntu 的中文 SSH 工具箱。保留 [VPS搭子](https://github.com/johnnyliat/vpsdazi) 的九步新机初始化，把日常使用的脚本、网络检查和运维命令整理到同一套菜单。
+[![CI](https://github.com/ithtelab/ithte-vps/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ithtelab/ithte-vps/actions/workflows/ci.yml)
+[![Integration](https://github.com/ithtelab/ithte-vps/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/ithtelab/ithte-vps/actions/workflows/integration.yml)
 
-> [!IMPORTANT]
-> **当前处于设计阶段，尚未发布 iThte VPS 安装版。**
-> 计划使用的启动命令 `vp` 尚未启用。当前根目录的 README、安装器和更新提示来自上游 7.0.7，运行现有安装命令会获取上游版本。
+面向 Debian 和 Ubuntu 的中文 SSH 工具箱。保留九步新机初始化，加入主机概览、工具搜索、收藏和最近使用。用一个短命令 `vp` 进入。
 
-[工具目录与收录计划](../planning/TOOLBOX.md) · [维护规范](../CONTRIBUTING.md) · [建议新工具](https://github.com/ithtelab/ithte-vps/issues/new?template=tool.md) · [安全反馈](../SECURITY.md)
+[使用说明](../README.md) · [完整工具目录](../planning/TOOLBOX.md) · [新手指南](../docs/beginner-guide.md) · [维护规范](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md)
 
-## 首页设计
+## 从源码运行
 
-在 SSH 终端里输入编号即可选择功能。桌面端双列，窄屏单列，两种布局共用编号。顶部显示主机和资源概览，完整网络信息放入详情页。
+当前为**开发版**，独立的一键安装和自动更新尚未开放。交互主菜单需 root。在自己的 VPS 上选择 root 独占目录，确认来源和代码后运行。
 
-| 编号 | 功能 | 编号 | 功能 |
-| --- | --- | --- | --- |
-| 1 | 新机初始化 | 2 | 常用脚本 |
-| 3 | 日常运维 | 4 | 网络检测 |
-| 5 | 应用部署 | 6 | 安全管理 |
-| 7 | 备份与恢复 | 8 | 工具箱设置 |
+```bash
+git clone https://github.com/ithtelab/ithte-vps.git
+cd ithte-vps
+./bin/vp
+```
 
-首页快捷键为 `D` 主机详情、`R` 刷新状态、`0` 退出。更新和卸载收在设置里。
+在仓库根目录执行 `export PATH="$PWD/bin:$PATH"`，本次会话就能直接使用 `vp`。源码与原版共用 `/var/lib/vpsdazi` 的兼容状态和配置备份，已有原版安装时请避免交替操作。
 
-## 首版计划
+## 黑天鹅主菜单
 
-- **初始化**。先检查云厂商及预装组件，用户可跳过。保留原有九步、断点续跑、关键配置备份和 SSH 防失联保护。
-- **常用脚本**。精选 10 项，完整目录按 8 类组织。收藏、最近使用和搜索共用工具 ID，切换入口不改变运行条件。
-- **独立发行**。先完成命令、数据目录、安装来源和更新检查的迁移，再验证全新安装、升级、恢复及卸载。目标首版为 `v1.0.0`。
+桌面双列、手机单列。按 `D` 看主机详情，`R` 刷新，`0` 退出。
 
-以上为设计目标。当前行为以仓库内的源码为准，工具清单区分已有入口与尚待验证的提案。
+```text
+  主要菜单 ───────────────────────────────────────────
+  [1] 新机初始化                [2] 常用脚本
+  [3] 日常运维                  [4] 网络检测
+  [5] 应用部署                  [6] 安全管理
+  [7] 备份与恢复                [8] 工具箱设置
+```
+
+## 这次新增的九项工具
+
+| 想做什么 | 进入常用脚本后选择 | 可用入口 |
+| --- | --- | --- |
+| 接回 SSH 会话、看资源或合并日志 | 11 系统状态与磁盘 | tmux、btop、lnav |
+| 看谁占带宽、排查网站慢 | 12 网络检测与测速 | NetHogs、HTTP 分段计时 |
+| 管理容器、查看更新、监测网站 | 15 面板与应用安装 | Lazydocker、Dockcheck、Gatus |
+| 备份一个本机数据卷 | 18 备份与数据迁移 | docker-volume-backup |
+
+目录共 53 项，含 51 项可按条件运行的工具及 2 项隔离说明。精选 `05` 为 Docker，`06` 为 vnStat，tcpfit 和 WARP 在调优分类。按 `F` 看收藏、`R` 看最近使用、`S` 搜索。
+
+```bash
+vp toolbox search 带宽
+vp toolbox detail gatus
+vp run http-timing
+```
+
+新增入口缺少依赖时先提示，确认后才安装。Docker 工具只使用本机默认引擎。Dockcheck 只报告更新，Gatus 需要常驻容器，数据卷归档保存在本机。详细限制与恢复注意事项见[工具目录](../planning/TOOLBOX.md)。
 
 ## 来源与许可
 

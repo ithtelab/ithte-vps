@@ -35,7 +35,7 @@ assert_exit() { # name expected actual
 }
 
 # 1 语法与静态检查全部脚本
-SCRIPTS=(bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh install.sh scripts/gen-manifest.sh scripts/check-release.sh scripts/check-upstreams.sh scripts/test-safety-net.sh tests/run.sh tests/test-detect.sh tests/test-exec.sh tests/test-install.sh tests/test-toolbox.sh tests/test-commands.sh tests/test-golden.sh tests/test-fault.sh tests/test-compat.sh tests/test-safety.sh tests/test-v6-regression.sh tests/test-v61-regression.sh tests/test-v703-group1.sh tests/test-v703-group2.sh tests/test-v703-group3.sh tests/test-v703-seams.sh tests/test-v704.sh tests/test-v705.sh tests/test-v706.sh tests/test-v707.sh)
+SCRIPTS=(bin/vpsdazi bin/vp core/*.sh install.sh scripts/*.sh tests/*.sh)
 for f in "${SCRIPTS[@]}"; do
   if bash -n "$f" 2>/dev/null; then ok "bash -n $f"; else bad "bash -n $f"; fi
 done
@@ -56,7 +56,7 @@ else
   echo "skip - shellcheck 未安装，只做 bash -n"
 fi
 
-# 2 工具目录：22 列、ID 唯一、执行状态合法、常用工具与分类（5.1.0 共 44 个，含 s-ui）
+# 2 工具目录：22 列、ID 唯一、执行状态合法、常用工具与分类
 if awk -F'\t' '!/^#/{ if (NF!=22) exit 1; for(i=1;i<=22;i++) if($i=="") exit 1 }' catalog/tools.tsv; then
   ok "工具卡字段齐全（22字段非空）"
 else bad "工具卡字段齐全"; fi
@@ -69,13 +69,12 @@ for id in xui ipquality acme; do
   st=$(awk -F'\t' -v id="$id" '$1==id{print $16}' catalog/tools.tsv)
   if [ "$st" = "reviewed" ]; then ok "我的常用 $id 官方最新版可执行"; else bad "我的常用 $id 状态（实际 $st）"; fi
 done
-# 5.1.0：全部工具开放（restricted 单独确认 + 内置 enabled，含新增 s-ui），
-# 只有高风险 DD/换内核仍隔离 disabled；不再有待验收关闭状态。
-for id in tcpquality nodequality tcpfit warp unlock-media netquality hardwarequality yabs ecs docker caddy nezha ddns restic rclone sui; do
+# 外部工具单独确认，内置按能力执行。DD/换内核保留高风险隔离。
+for id in tcpquality nodequality tcpfit warp unlock-media netquality hardwarequality yabs ecs docker caddy nezha ddns restic rclone sui lazydocker dockcheck gatus docker-volume-backup; do
   st=$(awk -F'\t' -v id="$id" '$1==id{print $16}' catalog/tools.tsv)
   if [ "$st" = "restricted" ]; then ok "单独确认 $id"; else bad "单独确认 $id（实际 $st）"; fi
 done
-for id in ssh-key fail2ban; do
+for id in ssh-key fail2ban tmux btop lnav nethogs http-timing; do
   st=$(awk -F'\t' -v id="$id" '$1==id{print $16}' catalog/tools.tsv)
   if [ "$st" = "enabled" ]; then ok "内置开放 $id"; else bad "内置开放 $id（实际 $st）"; fi
 done
@@ -83,8 +82,7 @@ for id in dd-reinstall kernel-change; do
   st=$(awk -F'\t' -v id="$id" '$1==id{print $16}' catalog/tools.tsv)
   if [ "$st" = "disabled" ]; then ok "高风险仍隔离 $id"; else bad "高风险仍隔离 $id（实际 $st）"; fi
 done
-rows=$(awk '!/^#/' catalog/tools.tsv | wc -l | tr -d ' ')
-if [ "$rows" -eq 44 ]; then ok "catalog 共 44 个工具"; else bad "catalog 共 44 个工具（实际 $rows）"; fi
+if bash tests/test-catalog.sh; then ok "工具目录、精选编号与官方入口契约"; else bad "工具目录或官方入口契约"; fi
 cats=$(awk -F'\t' '!/^#/{print $2}' catalog/tools.tsv | sort -u | wc -l | tr -d ' ')
 if [ "$cats" -eq 10 ]; then ok "工具箱九大分类加高风险共十个编号"; else bad "工具箱分类编号数（实际 $cats）"; fi
 if awk -F'\t' '!/^#/ && $2 !~ /^(0[1-9]|10)$/ {exit 1}' catalog/tools.tsv; then
@@ -110,7 +108,7 @@ assert_not_contains "--help 无只读预览" "$out" "只读预览"
 "${BIN[@]}" run >/dev/null 2>&1; assert_exit "run 缺参数退出码2" 2 $?
 RUN_TMP=$(mktemp -d)
 # 受限工具已开放，但非交互终端仍拒绝（危险确认不能被管道绕过）
-for id in warp unlock-media tcpquality nodequality tcpfit yabs ecs docker caddy nezha ddns restic rclone acme sui; do
+for id in warp unlock-media tcpquality nodequality tcpfit yabs ecs docker caddy nezha ddns restic rclone acme sui lazydocker dockcheck gatus docker-volume-backup tmux btop lnav nethogs; do
   out=$(VPSDAZI_SYSROOT="$RUN_TMP/sysroot" VPSDAZI_STATE_DIR="$RUN_TMP/state" "${BIN[@]}" run "$id" </dev/null 2>&1); rc=$?
   assert_exit "run $id 非tty拒绝" 2 "$rc"
   assert_contains "run $id 非tty说明" "$out" "交互终端"
@@ -162,7 +160,7 @@ unset VPSDAZI_FIXTURE_DIR
 out=$("${BIN[@]}" toolbox); assert_contains "工具箱常用精选" "$out" "常用精选"
 _tb_lines=$(NO_COLOR=1 COLUMNS=80 VPSDAZI_TEST_MODE=1 bash bin/vpsdazi toolbox | wc -l)
 if [ "$_tb_lines" -le 28 ]; then ok "工具箱列表80列不超过28行（实际 $_tb_lines）"; else bad "工具箱列表80列不超过28行（实际 $_tb_lines）"; fi
-for name in "[11] 系统状态与磁盘" "[12] 网络检测与测速" "[13] 整机与硬件测评" "[14] SSH 与安全防护" "[15] 面板与应用安装" "[16] 内存与网络调优" "[17] 域名与 TLS 证书" "[18] 备份与数据迁移" "[10] acme.sh"; do
+for name in "[11] 系统状态与磁盘" "[12] 网络检测与测速" "[13] 整机与硬件测评" "[14] SSH 与安全防护" "[15] 面板与应用安装" "[16] 内存与网络调优" "[17] 域名与 TLS 证书" "[18] 备份与数据迁移" "[5] Docker" "[6] vnStat" "[10] acme.sh" "[F] 收藏" "[R] 最近" "[S] 搜索"; do
   assert_contains "工具箱总览含 $name" "$out" "$name"
 done
 assert_not_contains "工具箱总览无三大类" "$out" "三大类"
@@ -172,32 +170,37 @@ assert_not_contains "工具箱总览无待验收" "$out" "待验收"
 assert_not_contains "工具箱总览无预留" "$out" "预留"
 out=$("${BIN[@]}" toolbox 11); assert_contains "toolbox 11 状态与磁盘" "$out" "本机概览"
 assert_contains "toolbox 11 含基础组件" "$out" "基础组件安装"
-# 菜单去重：常用精选已有工具不在分类里再列，每个工具只有一个入口
+# 分类收录完整工具，精选同时标出对应快捷编号。
+for name in tmux btop lnav; do assert_contains "toolbox 11 含 $name" "$out" "$name"; done
 out=$("${BIN[@]}" toolbox 12); assert_contains "toolbox 12 网络检测" "$out" "NetQuality"
 assert_contains "toolbox 12 含iperf3" "$out" "iperf3"
 assert_contains "toolbox 12 含MTR" "$out" "MTR"
-for dup in IPQuality NextTrace Speedtest TcpQuality 流媒体解锁检测; do
-  assert_not_contains "toolbox 12 常用不在分类重复 $dup" "$out" "$dup"
+for name in "IPQuality · 快捷 02" "TcpQuality · 快捷 03" "vnStat · 快捷 06" "流媒体解锁检测 (RegionRestrictionCheck) · 快捷 07" "NextTrace · 快捷 08" "Speedtest CLI · 快捷 09" "NetHogs" "HTTP 分段计时"; do
+  assert_contains "toolbox 12 含 $name" "$out" "$name"
 done
 case "$out" in *backtrace*|*AutoTrace*) bad "toolbox 12 不混排计划接入" ;; *) ok "toolbox 12 不混排计划接入" ;; esac
 out=$("${BIN[@]}" toolbox 15); assert_contains "toolbox 15 面板与应用" "$out" "Docker"
 assert_contains "toolbox 15 含Caddy" "$out" "Caddy"
 assert_contains "toolbox 15 含哪吒" "$out" "哪吒监控"
 assert_contains "toolbox 15 含s-ui" "$out" "s-ui"
-assert_not_contains "toolbox 15 常用不在分类重复 3x-ui" "$out" "3x-ui"
+for name in "3x-ui · 快捷 01" "Docker · 快捷 05" "Lazydocker" "Dockcheck" "Gatus"; do
+  assert_contains "toolbox 15 含 $name" "$out" "$name"
+done
 out=$("${BIN[@]}" toolbox 13); assert_contains "toolbox 13 含YABS" "$out" "YABS"
 assert_contains "toolbox 13 含ECS" "$out" "融合怪 ECS"
 assert_contains "toolbox 13 含HardwareQuality" "$out" "HardwareQuality"
-assert_not_contains "toolbox 13 常用不在分类重复 NodeQuality" "$out" "NodeQuality"
+assert_contains "toolbox 13 NodeQuality 快捷编号" "$out" "NodeQuality · 快捷 04"
 out=$("${BIN[@]}" toolbox 16); assert_contains "toolbox 16 含BBR" "$out" "BBR"
-assert_not_contains "toolbox 16 常用不在分类重复 tcpfit" "$out" "tcpfit"
-assert_not_contains "toolbox 16 常用不在分类重复 WARP" "$out" "WARP"
+assert_contains "toolbox 16 保留 tcpfit" "$out" "tcpfit"
+assert_contains "toolbox 16 保留 WARP" "$out" "Cloudflare WARP"
+assert_not_contains "toolbox 16 不再标记精选" "$out" "快捷"
 out=$("${BIN[@]}" toolbox 17); assert_contains "toolbox 17 含ddns-go" "$out" "ddns-go"
-assert_not_contains "toolbox 17 常用不在分类重复 acme.sh" "$out" "acme.sh"
+assert_contains "toolbox 17 acme.sh 快捷编号" "$out" "acme.sh · 快捷 10"
 out=$("${BIN[@]}" toolbox 18); assert_contains "toolbox 18 含restic" "$out" "restic"
 assert_contains "toolbox 18 含rclone" "$out" "rclone"
+assert_contains "toolbox 18 含 docker-volume-backup" "$out" "docker-volume-backup"
 out=$("${BIN[@]}" toolbox 10); assert_contains "toolbox 10 常用acme" "$out" "[10] acme.sh"
-# 收尾：标题2行、60列双列、分类不重复常用、常用10 acme、NextTrace需root
+# 收尾：标题2行、60列双列、分类包含常用、常用10 acme、NextTrace需root
 out=$(COLUMNS=60 NO_COLOR=1 "${BIN[@]}" toolbox)
 title_lines=$(printf '%s\n' "$out" | sed -n '1,3p')
 assert_contains "工具箱标题第1行" "$title_lines" "VPS 常用脚本大合集"
@@ -205,10 +208,10 @@ assert_contains "工具箱标题压2行后接常用精选" "$(printf '%s\n' "$ou
 if printf '%s\n' "$out" | grep -q '\[11\] 系统状态与磁盘.*\[12\] 网络检测与测速'; then ok "60列分类双列"; else bad "60列分类双列"; fi
 assert_contains "常用10 acme" "$out" "[10] acme.sh"
 assert_contains "常用8 NextTrace" "$out" "[8] NextTrace"
-out=$("${BIN[@]}" toolbox 12)
-assert_not_contains "分类12常用不重复 IPQuality" "$out" "IPQuality"
-assert_not_contains "分类12常用不重复 NextTrace" "$out" "NextTrace"
-out=$("${BIN[@]}" toolbox 15); assert_not_contains "分类15常用不重复 3x-ui" "$out" "3x-ui"
+out=$(COLUMNS=60 NO_COLOR=1 "${BIN[@]}" toolbox 12)
+assert_contains "60列分类12 IPQuality 快捷编号" "$out" "IPQuality · 快捷 02"
+assert_contains "60列分类12 NextTrace 快捷编号" "$out" "NextTrace · 快捷 08"
+out=$(COLUMNS=60 NO_COLOR=1 "${BIN[@]}" toolbox 15); assert_contains "60列分类15 3x-ui 快捷编号" "$out" "3x-ui · 快捷 01"
 assert_contains "分类15含s-ui唯一入口" "$out" "s-ui"
 out=$("${BIN[@]}" toolbox 10); assert_contains "toolbox 10 acme证书" "$out" "申请和自动续期 HTTPS 证书"
 out=$("${BIN[@]}" toolbox detail nexttrace); assert_contains "NextTrace详细卡需root" "$out" "权限：需要 root"
@@ -260,12 +263,16 @@ export VPSDAZI_FIXTURE_DIR="$PWD/tests/fixtures/debian13-new"
 out=$(printf '1\n0\n' | "${BIN[@]}"); assert_contains "菜单1一条龙方案" "$out" "方案"
 assert_contains "菜单1管道不执行" "$out" "没有交互终端"
 out=$(printf '2\n0\n0\n' | "${BIN[@]}")
-for name in "[1] 3x-ui" "[2] IPQuality" "[3] TcpQuality" "[4] NodeQuality" "[5] tcpfit" "[6] Cloudflare WARP" "[7] 流媒体解锁检测 (RegionRestrictionCheck)" "[8] NextTrace" "[9] Speedtest" "[10] acme.sh" "[11] 系统状态与磁盘" "[12] 网络检测与测速" "[13] 整机与硬件测评" "[14] SSH 与安全防护" "[15] 面板与应用" "[16] 内存与网络调优" "[17] 域名与 TLS 证书" "[18] 备份与数据迁移" "[0] 返回"; do
+for name in "[1] 3x-ui" "[2] IPQuality" "[3] TcpQuality" "[4] NodeQuality" "[5] Docker" "[6] vnStat" "[7] 流媒体解锁检测 (RegionRestrictionCheck)" "[8] NextTrace" "[9] Speedtest" "[10] acme.sh" "[11] 系统状态与磁盘" "[12] 网络检测与测速" "[13] 整机与硬件测评" "[14] SSH 与安全防护" "[15] 面板与应用" "[16] 内存与网络调优" "[17] 域名与 TLS 证书" "[18] 备份与数据迁移" "[F] 收藏" "[R] 最近" "[S] 搜索" "[0] 返回"; do
   assert_contains "菜单2工具箱含 $name" "$out" "$name"
 done
 assert_not_contains "菜单2无三大类" "$out" "三大类"
 assert_not_contains "菜单2无子类" "$out" "子类"
 out=$(printf '2\n12\n0\n0\n0\n' | "${BIN[@]}"); assert_contains "菜单2分类12网络检测" "$out" "NetQuality"
+out=$(printf '2\nF\n0\nr\n0\nS\nnethogs\n0\n0\n0\n' | "${BIN[@]}")
+for name in "我的收藏" "最近使用" "搜索工具" "NetHogs"; do
+  assert_contains "菜单2收藏、最近与搜索导航含 $name" "$out" "$name"
+done
 out=$(printf '3\n0\n0\n' | "${BIN[@]}"); assert_contains "菜单3命令合集" "$out" "VPS 日常运维命令集"
 assert_contains "菜单3七分类" "$out" "07 SSH、安全与时间"
 out=$(printf '4\n0\n' | "${BIN[@]}"); assert_contains "菜单4非入口给提示" "$out" "输入 1 VPS 新机一条龙优化"
@@ -285,7 +292,8 @@ out=$(printf '0\n' | COLUMNS=80 NO_COLOR=1 "${BIN[@]}")
 for name in "[1]  VPS 新机一条龙优化" "[2]  VPS 常用脚本大合集" "[3]  VPS 日常运维命令集" "[0] 退出" "[U] 卸载" "Debian GNU/Linux 13"; do
   assert_contains "首页含 $name" "$out" "$name"
 done
-for info in "OS      : Debian GNU/Linux 13" "Kernel  : 6.12     BBR : 未开" "Memory  : 2.0 GB   Disk: 40 GB（已用 20%）" "SSH     : 端口 22" "GitHub  : https://github.com/johnnyliat/vpsdazi" "TG      : https://t.me/JohnnyMsgBot" "从 新 机 开 箱"; do
+assert_not_contains "首页不显示 TG 联系地址" "$out" "t.me/"
+for info in "OS      : Debian GNU/Linux 13" "Kernel  : 6.12     BBR : 未开" "Memory  : 2.0 GB   Disk: 40 GB（已用 20%）" "SSH     : 端口 22" "GitHub  : https://github.com/ithtelab/ithte-vps" "从 新 机 开 箱"; do
   assert_contains "首页信息区 $info" "$out" "$info"
 done
 assert_not_contains "首页无急救行" "$out" "急救"
@@ -353,19 +361,25 @@ unset VPSDAZI_FIXTURE_DIR
 
 # 13 README 与公开文档一致：结构/链接/安装命令/实际 CLI/安全边界语义检查，
 # 不绑定固定版本号与旧排版措辞（版本只在程序与 CHANGELOG 维护）。
-for cmd in "vpsdazi check --plan" "vpsdazi toolbox" "vpsdazi commands" "vpsdazi run" "vpsdazi wizard" "vpsdazi diagnose" "vpsdazi history" "vpsdazi doctor" "vpsdazi uninstall" "vpsdazi --version"; do
+for cmd in "vp check --plan" "vp toolbox" "vp commands" "vp run" "vp wizard" "vp diagnose" "vp history" "vp doctor" "vp update --check" "vp --version"; do
   if grep -qF "$cmd" README.md; then ok "README含 $cmd"; else bad "README含 $cmd"; fi
 done
-if grep -qF "bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh)" README.md; then ok "README 一行安装命令"; else bad "README 一行安装命令"; fi
+for doc in README.md .github/README.md docs/beginner-guide.md; do
+  if grep -Fq 'git clone https://github.com/ithtelab/ithte-vps.git' "$doc" &&
+     grep -Fq './bin/vp' "$doc" &&
+     ! grep -Fq 'raw.githubusercontent.com/johnnyliat/vpsdazi/' "$doc"; then
+    ok "$doc 指向正确的源码入口"
+  else bad "$doc 包含旧安装地址或缺少源码入口"; fi
+done
 if grep -qF "面向 Debian / Ubuntu" README.md; then ok "README 支持 Debian/Ubuntu 版本"; else bad "README 支持版本"; fi
 if grep -q "MIT" README.md; then ok "README MIT"; else bad "README MIT"; fi
 for absent in "只读预览" "公共预览" "待验收" "预留" "未验收" "候选" "UNPUBLISHED" "P0" "P1" "file://"; do
   if grep -qF "$absent" README.md docs/beginner-guide.md docs/recovery-guide.md SECURITY.md; then bad "公开文档无旧表述 $absent"; else ok "公开文档无旧表述 $absent"; fi
 done
-for name in "actions/workflows/ci.yml/badge.svg?branch=main" "actions/workflows/integration.yml/badge.svg?branch=main" "docs/beginner-guide.md" "docs/recovery-guide.md" "SECURITY.md" "CHANGELOG.md" "assets/terminal-preview.svg" "系统时间与时区" "内存与网络优化" "软件更新与组件" "日志与磁盘保护" "自动安全更新" "SSH 密钥登录" "SSH 登录端口" "防火墙安全配置" "SSH 防爆破保护" "服务管理" "SSH、安全与时间" "root" "sudo -i" "3x-ui" "Speedtest CLI" "acme.sh" "s-ui" "原生菜单" "Fork" "交接单"; do
+for name in "actions/workflows/ci.yml/badge.svg?branch=main" "actions/workflows/integration.yml/badge.svg?branch=main" "docs/beginner-guide.md" "docs/recovery-guide.md" "SECURITY.md" "CHANGELOG.md" "planning/TOOLBOX.md" "bin/vp" "系统时间与时区" "内存与网络优化" "软件更新与组件" "日志与磁盘保护" "自动安全更新" "SSH 密钥登录" "SSH 登录端口" "防火墙安全配置" "SSH 防爆破保护" "服务管理" "SSH、安全与时间" "root" "sudo -i" "3x-ui" "Speedtest CLI" "acme.sh" "s-ui" "原生菜单" "Fork" "交接单"; do
   if grep -qF "$name" README.md; then ok "README含 $name"; else bad "README含 $name"; fi
 done
-for name in "上海时区" "tcpfit" "关闭密码后只验一次新连接" "随机高位端口" "SSH 实际端口+80/443" "已有规则保留" "封禁该 IP 访问本机全部端口 1 小时" "每天最多联网查一次" "不会自动更新" "不锁版本、不额外加参数" "云安全组" "配置备份不是整机快照"; do
+for name in "上海时区" "tcpfit" "关闭密码后只验一次新连接" "随机高位端口" "SSH 实际端口+80/443" "已有规则保留" "封禁该 IP 访问本机全部端口 1 小时" "不会自动更新" "固定版本" "SHA-256" "Docker" "Lazydocker" "Gatus" "云安全组" "配置备份不是整机快照"; do
   if grep -qF "$name" README.md; then ok "README默认语义含 $name"; else bad "README默认语义含 $name"; fi
 done
 for absent in "[3] VPS故障排查" "[4] 操作记录与恢复" "[h] 详细说明" "在分类里也会重复出现" "锁定审核版本" "隐私模式不生成" "只放行 SSH 实际端口" "默认暂不设置" "SSH 端口**默认不改**" "先讲清三层" "已有业务默认保持" "暂不启用"; do
@@ -383,7 +397,7 @@ done
 for doc in docs/beginner-guide.md docs/recovery-guide.md SECURITY.md CHANGELOG.md LICENSE; do
   if [ -f "$doc" ]; then ok "公开文档存在 $doc"; else bad "公开文档存在 $doc"; fi
 done
-if grep -qF "vpsdazi history" docs/recovery-guide.md && grep -qF -- "--rollback" docs/recovery-guide.md && grep -qF "A 窗口" docs/beginner-guide.md && grep -qF "B 窗口" docs/beginner-guide.md; then ok "指南含恢复入口与 A/B 窗口"; else bad "指南恢复/A-B窗口"; fi
+if grep -qF "vp history" docs/recovery-guide.md && grep -qF -- "--rollback" docs/recovery-guide.md && grep -qF "A 窗口" docs/beginner-guide.md && grep -qF "B 窗口" docs/beginner-guide.md; then ok "指南含恢复入口与 A/B 窗口"; else bad "指南恢复/A-B窗口"; fi
 if grep -q "MIT License" LICENSE; then ok "LICENSE MIT"; else bad "LICENSE MIT"; fi
 for wf in ci integration upstream-check; do
   if [ -f ".github/workflows/$wf.yml" ]; then ok "工作流 $wf 存在"; else bad "工作流 $wf 存在"; fi
@@ -394,7 +408,7 @@ if grep -q 'sudo -i' core/ui.sh && grep -q 'sudo -i' core/exec.sh && grep -q 'su
 # Ubuntu 22.04/24.04 supported，未测版本仍只读
 if grep -q 'debian|ubuntu) echo "supported"' core/detect.sh; then ok "Debian/Ubuntu全版本supported"; else bad "全版本supported"; fi
 
-# 13b 版本一致性：bin/install/CHANGELOG 顶部一致；README 固定版版本号须与 bin 一致，
+# 13b 版本一致性：bin/install/CHANGELOG 顶部一致；README 上游基础版本须与 bin 一致，
 # 只查无预览旧表述（上段已查）。确需临时跳过用 VPSDAZI_SKIP_VERSION_CHECK=1
 # 并在报告注明，不得长期跳过。
 install_ver=$(sed -n 's/^VPSDAZI_RELEASE_VERSION="\(.*\)"/\1/p' install.sh | head -n1)
@@ -407,7 +421,7 @@ else
   if [ "$bin_ver" = "7.0.7" ]; then ok "版本 7.0.7"; else bad "版本 7.0.7（实际 $bin_ver）"; fi
 fi
 if grep -q 'V0\.1' README.md; then bad "README 无 V0.1 旧文案"; else ok "README 无 V0.1 旧文案"; fi
-if [ -n "$bin_ver" ] && grep -qF "固定版本安装（推荐 $bin_ver）" README.md; then ok "README 固定版版本号=$bin_ver"; else bad "README 固定版版本号与 bin 不一致 $bin_ver"; fi
+if [ -n "$bin_ver" ] && grep -qF "vpsdazi 基础版本 $bin_ver" README.md; then ok "README 基础版本号=$bin_ver"; else bad "README 基础版本号与 bin 不一致 $bin_ver"; fi
 
 # UI Logo 宽度降级与无色（参考源码字形）
 for w in 80 60 40; do
@@ -563,9 +577,7 @@ if grep -q -- '--rsh' core/toolbox.sh && grep -q '不透传' core/toolbox.sh; th
 if grep -q '重要业务机先快照' core/toolbox.sh && grep -q '会下载后续内容' core/toolbox.sh; then ok "受限工具直白确认文案"; else bad "受限确认文案"; fi
 if grep -q 'CVE' .github/workflows/upstream-check.yml; then ok "upstream xui CVE提醒"; else bad "upstream CVE"; fi
 if [ -f catalog/locks.tsv ] && grep -q 'locks.tsv' core/toolbox.sh; then ok "locks.tsv官方入口单一数据源"; else bad "locks.tsv"; fi
-# 无锁定 sha 参数：全部 latest、sha256/env 留空、args 只许官方交互选择符
-if awk -F'\t' '!/^#/{ if ($4!="latest" || $6!="" || $8!="") exit 1; if ($7!="" && $7!="-I" && $7!="-N" && $7!="-H") exit 1 }' catalog/locks.tsv; then ok "locks无锁定sha/env/受限参数（全latest）"; else bad "locks无锁定sha/env/受限参数"; fi
-if awk -F'\t' '!/^#/ && $5 !~ /^https:\/\// && $1!="docker" {exit 1}' catalog/locks.tsv; then ok "locks官方入口均为https"; else bad "locks官方入口https"; fi
+# 旧入口的 latest 规则和固定下载的版本、来源与摘要由 tests/test-catalog.sh 统一核对。
 # tcpfit 无 tee 日志：直跑原生菜单不存输出日志（nodequality 临时提取报告链接不在此列）
 if grep -Eq 'tcpfit[^#]*\| *tee|tee[^#]*tcpfit' core/toolbox.sh core/exec.sh; then bad "tcpfit无tee日志"; else ok "tcpfit无tee日志"; fi
 if grep -q 'tcpfit 同样直跑原生菜单，不存输出日志' core/toolbox.sh; then ok "tcpfit直跑不存日志标注"; else bad "tcpfit直跑不存日志标注"; fi
@@ -631,7 +643,7 @@ if grep -q '未实测继续尝试' core/toolbox.sh; then ok "门禁放宽提示�
 if grep -q 'D_TCPFIT_MANAGED' core/detect.sh; then ok "tcpfit所有权拆分"; else bad "tcpfit所有权"; fi
 if grep -q 'is-active ddns-go' core/toolbox.sh && grep -q 'is-active vnstat' core/toolbox.sh; then ok "服务启动验证"; else bad "服务验证"; fi
 if grep -q '无 sha256 校验' core/toolbox.sh; then ok "xui备份无校验标注"; else bad "xui校验"; fi
-if grep -q '官方最新版，运行前单独确认' core/ui.sh && grep -q '不锁版本、不额外加参数' README.md && ! grep -q '入口锁定校验不等于整链审核' core/ui.sh README.md; then ok "restricted官方最新版文案"; else bad "restricted文案"; fi
+if grep -q '官方最新版，运行前单独确认' core/ui.sh && grep -q '不锁版本、不额外加参数' README.md && grep -q '固定版本，运行前单独确认' core/ui.sh && grep -q '固定版本' README.md && ! grep -q '入口锁定校验不等于整链审核' core/ui.sh README.md; then ok "restricted官方最新版文案"; else bad "restricted文案"; fi
 
 # 13c 界面/入口一致性回归：无 locale 展开 \n、双回车不取消、
 # 向导只走命令行、卸载 root 门禁+全局锁、check-release 比 PIN 树哈希
@@ -644,7 +656,7 @@ assert_not_contains "主菜单空回车不刷提醒" "$out" "输入 1 VPS 新机
 out=$(printf '2\n\n0\n0\n' | VPSDAZI_FIXTURE_DIR="$PWD/tests/fixtures/debian13-new" "${BIN[@]}")
 assert_not_contains "脚本合集空回车不刷提醒" "$out" "请输入列表中的数字"
 if grep -qF '[19]' README.md docs/beginner-guide.md; then bad "文档无向导[19]残留"; else ok "文档无向导[19]残留"; fi
-if grep -qF '任务向导（仅命令行' bin/vpsdazi && grep -qF 'vpsdazi wizard new' README.md && ! grep -qF "| 19 |" README.md; then ok "向导只走命令行无19菜单"; else bad "文档向导口径"; fi
+if grep -qF '任务向导（仅命令行' bin/vpsdazi && grep -qF 'vp wizard new' README.md && ! grep -qF "| 19 |" README.md; then ok "向导只走命令行无19菜单"; else bad "文档向导口径"; fi
 # shellcheck disable=SC2016 # 字面匹配源码
 if grep -q 'cmd_uninstall()' bin/vpsdazi && awk '/^cmd_uninstall\(\)/,/^}/' bin/vpsdazi | grep -q '必须以 root 用户运行此脚本' && awk '/^cmd_uninstall\(\)/,/^}/' bin/vpsdazi | grep -q 'state_mutation_lock'; then ok "卸载root门禁+全局锁"; else bad "卸载root门禁+全局锁"; fi
 # shellcheck disable=SC2016 # 字面匹配源码
@@ -654,7 +666,7 @@ if grep -q '普通用户装到' core/ui.sh; then bad "ui_home_detail无过时普
 # 13d 上游巡检脚本：--list 覆盖 catalog 全部官方链接（不联网），
 # 假 curl 验证模板解析/失效报告/退出码，只查不改 catalog。
 _up_list=$(bash scripts/check-upstreams.sh . --list 2>&1)
-for _id in xui sui ipquality tcpquality nodequality tcpfit warp unlock-media acme yabs ecs caddy nezha ddns restic rclone docker nexttrace speedtest netquality hardwarequality; do
+for _id in xui sui ipquality tcpquality nodequality tcpfit warp unlock-media acme yabs ecs caddy nezha ddns restic rclone docker nexttrace speedtest netquality hardwarequality http-timing lazydocker dockcheck regctl gatus docker-volume-backup; do
   assert_contains "巡检清单含 $_id" "$_up_list" "$_id("
 done
 assert_contains "巡检清单含模板资产" "$_up_list" "{tag}"
@@ -681,7 +693,8 @@ assert_contains "巡检只报告不自动改" "$_up_out" "只报告不自动改"
 rm -rf "$_up_tmp"
 
 # 14 子测试串联：检测 / 执行 / 安装器 / 工具箱 / 黄金屏 / 故障注入 / 兼容矩阵
-for sub in test-detect test-exec test-install test-toolbox test-commands test-golden test-fault test-compat test-safety test-v6-regression test-v61-regression test-v703-group1 test-v703-group2 test-v703-group3 test-v703-seams test-v704 test-v705 test-v706 test-v707; do
+for sub in test-detect test-exec test-install test-vp test-toolbox test-terminal-tools test-http-timing \
+           test-container-apps test-docker-cli test-library test-on-demand test-commands test-golden test-fault test-compat test-safety test-v6-regression test-v61-regression test-v703-group1 test-v703-group2 test-v703-group3 test-v703-seams test-v704 test-v705 test-v706 test-v707; do
   echo ""
   echo "== 子测试 $sub =="
   if bash "tests/$sub.sh"; then ok "子测试 $sub"; else bad "子测试 $sub"; fi

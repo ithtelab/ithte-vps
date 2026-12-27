@@ -40,6 +40,7 @@ tool_catalog_file() {
 # 查一行 catalog，输出整行；找不到返回 1
 tool_catalog_line() {
   local id="$1" file
+  [[ $id =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 1
   file=$(tool_catalog_file)
   [ -f "$file" ] || return 1
   awk -F'\t' -v id="$id" '!/^#/ && $1==id {print; exit}' "$file"
@@ -328,7 +329,15 @@ tool_run_tty() { # $@=命令；stdin 接 /dev/tty（可用时），返回其退�
   # 时捕获型信号自动恢复默认，上游仍能被 Ctrl-C 停掉），跑完恢复。
   # 实测发现不加时上游被 Ctrl-C 后搭子也跟着 SIGINT 退出、回不了菜单。
   # TERM/HUP（会话中断）则先停上游进程树再退出，不留孤儿占锁。
-  local rc prior_int prior_term prior_hup terminal_state pid
+  local rc prior_int prior_term prior_hup terminal_state pid terminal_input=/dev/tty
+  # tmux 按 ttyname(0) 打开会话。/dev/tty 只是别名，需要保留实际终端设备。
+  if [[ ${1:-} == tmux && -t 0 ]]; then
+    terminal_input=$(tty) || return 1
+    case "$terminal_input" in
+      /dev/pts/[0-9]*|/dev/tty[0-9]*|/dev/ttyS[0-9]*) ;;
+      *) echo '无法确认当前终端设备，请在 SSH 终端直接运行。' >&2; return 2 ;;
+    esac
+  fi
   # TERM 缺失/unknown 时 htop/ncdu/mtr 直接报 Error opening terminal
   # （真机实证）；给个通用值，真终端的 TERM 不动。
   case "${TERM:-}" in ''|unknown|dumb) TERM=xterm-256color; export TERM ;; esac
@@ -344,10 +353,10 @@ tool_run_tty() { # $@=命令；stdin 接 /dev/tty（可用时），返回其退�
   # 后台启动+wait 是为了拿到子进程 pid，中断时能停掉整棵进程树；
   # 非作业控制 shell 里子进程与父进程同进程组，仍可读 /dev/tty、
   # 仍能收到终端 Ctrl-C。
-  if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  if [ -r "$terminal_input" ] && [ -w "$terminal_input" ]; then
     ( [ -z "${_MUTATION_LOCK_FD:-}" ] || eval "exec ${_MUTATION_LOCK_FD}>&-"
       [ -z "${_STATE_LOCK_FD:-}" ] || eval "exec ${_STATE_LOCK_FD}>&-"
-      exec "$@" ) </dev/tty &
+      exec "$@" ) <"$terminal_input" &
   else
     ( [ -z "${_MUTATION_LOCK_FD:-}" ] || eval "exec ${_MUTATION_LOCK_FD}>&-"
       [ -z "${_STATE_LOCK_FD:-}" ] || eval "exec ${_STATE_LOCK_FD}>&-"
@@ -441,6 +450,18 @@ tool_cap_table() {
   case "$1" in
     overview|firewall-check|listeners|failed-services|apt-diagnose|dns-cert|backup-local|nat-ipv6)
       echo "no|any|0|0|none|none|只读检查，不改系统，无需恢复" ;;
+    tmux|btop|lnav)
+      echo "install|any|64|0|none|none|确认后按需安装，退出查看器不会清理已有软件或会话" ;;
+    nethogs)
+      echo "yes|any|64|0|none|none|需要本机抓包权限，退出即停止统计" ;;
+    http-timing)
+      echo "install|any|32|0|low|none|发送一次 GET 请求，缺 curl 时先确认安装" ;;
+    lazydocker|dockcheck)
+      echo "yes|x86_64,aarch64|128|1|low|none|固定版本临时运行，退出清理下载目录，容器操作不会自动撤销" ;;
+    gatus)
+      echo "yes|x86_64,aarch64|256|1|low|none|启动本机监测容器，支持停止和移除，保留配置" ;;
+    docker-volume-backup)
+      echo "yes|x86_64,aarch64|128|1|low|none|只读挂载数据卷，归档存本机，在线备份需另行确认一致性" ;;
     htop|ncdu|vnstat)
       echo "install|any|64|0|none|none|只读查看；缺包安装后可用 apt 卸载该包" ;;
     mtr)
@@ -611,8 +632,10 @@ EOF
         blockers="${blockers}需要 root（当前 uid=$uid），普通用户跑会中途失败；"
       fi ;;
     install)
-      if ! command -v "$id" >/dev/null 2>&1 && [ "$uid" != "0" ] && [ "$test_sysroot" -eq 0 ]; then
-        blockers="${blockers}本机缺 $id，装包需要 root（当前 uid=$uid）；先装好包或用 root 运行；"
+      local required_command="$id"
+      if [ "$id" = http-timing ]; then required_command=curl; fi
+      if ! command -v "$required_command" >/dev/null 2>&1 && [ "$uid" != "0" ] && [ "$test_sysroot" -eq 0 ]; then
+        blockers="${blockers}本机缺 $required_command，装包需要 root（当前 uid=$uid）；先装好包或用 root 运行；"
       fi ;;
     center) ;; # 只读状态不需要 root；安装路径在管理中心内另行把关
   esac
@@ -640,7 +663,7 @@ EOF
       # vnstat 会写记账数据库：已装且数据库在、服务在记账才算只看。
       local _disk_readonly_ok=0
       case "$id" in
-        htop|ncdu|mtr)
+        htop|ncdu|mtr|btop|nethogs|lnav)
           command -v "$id" >/dev/null 2>&1 && _disk_readonly_ok=1 ;;
         vnstat)
           if command -v vnstat >/dev/null 2>&1 \
@@ -1209,6 +1232,17 @@ tool_dep_present() { command -v "$1" >/dev/null 2>&1; }
 
 # apt 静默安装：$@=包名。root 直装；非 root 有 sudo 走 sudo（可能问
 # sudo 密码，那是系统认证不是搭子确认）；两者都没有如实报错不假装。
+_tool_apt_plan_safe() {
+  # APT -s 的 Inst 行只有在包已安装时才带方括号中的旧版本。
+  local line
+  while IFS= read -r line; do
+    if [[ $line =~ ^(Remv|Purg)[[:space:]] || $line =~ ^Inst[[:space:]]+[^[:space:]]+[[:space:]]+\[ ]]; then
+      return 1
+    fi
+  done <<< "$1"
+  return 0
+}
+
 tool_apt_install_silent() {
   local IFS=$' \t\n'
   [ "$#" -gt 0 ] || return 0
@@ -1236,7 +1270,7 @@ tool_apt_install_silent() {
   chmod 700 "$dir/logs" || return 1
   log=$(mktemp "$dir/logs/deps.XXXXXX") || return 1
   chmod 600 "$log" || return 1
-  echo "正在自动补齐缺少的组件：$*（选了工具就直接装好再运行，不再单独确认）"
+  echo "正在补齐缺少的组件：$*"
   echo '正在刷新软件源……'
   if ! LC_ALL=C $SUDO apt-get -o DPkg::Lock::Timeout=60 -o APT::Update::Error-Mode=any update >"$log" 2>&1; then
     tail -n 8 "$log" >&2; echo "软件源更新失败：$log" >&2; return 1
@@ -1249,10 +1283,13 @@ tool_apt_install_silent() {
     echo "依赖模拟安装失败（apt-get -s 退出码 $preview_rc），未真正安装。详情：$log" >&2
     return 1
   fi
+  if ! _tool_apt_plan_safe "$preview"; then
+    echo "安装计划会删除或升级已有软件包，已停止。详情：$log" >&2
+    return 1
+  fi
   echo "依赖计划（只新装缺失、不升级已有包）："
   printf '%s\n' "$preview" | grep -E '^Inst ' | head -20 || true
-  # 用户选了工具即同意装其依赖：直接自动安装，不再弹 y 确认，
-  # 避免回车取消后工具跑不起来。预览已写入日志，--no-remove 保证不删包。
+  # 调用方负责交互确认，安装前检查模拟结果，安装时继续禁止删除软件包。
   if ! DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l $SUDO apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confold install --no-remove --no-install-recommends -y "$@" >>"$log" 2>&1; then
     tail -n 8 "$log" >&2; echo "依赖安装失败：$log" >&2; return 1
   fi
@@ -2667,7 +2704,7 @@ tool_run_binary() {
   fi
   command -v curl >/dev/null 2>&1 || { echo "没有 curl，未执行。" >&2; return 1; }
   local tmpdir file rc target=""
-  tmpdir=$(mktemp -d "$(tool_tmp_base "$id")/vpsdazi-tool.XXXXXX") || return 1
+  tmpdir=$(tool_private_tmpdir "$id") || return 1
   file="$tmpdir/pkg"
   if ! curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 "$url" -o "$file"; then echo "下载失败，未执行。" >&2; rm -rf "$tmpdir"; tool_history run "$id download-failed"; return 1; fi
   if [ "$id" = "nexttrace" ]; then
@@ -2694,11 +2731,22 @@ tool_tmp_base() { # $1=id
   # 全部第三方工具临时目录放状态目录（真实磁盘）：/tmp 常是小 tmpfs，
   # 大二进制解包（nezha 46M 等）+ 被杀遗留会把 tmpfs 撑满致解包失败（真机实证）。
   local dir; dir=$(state_ensure_dir 2>/dev/null) || { printf '%s' "${TMPDIR:-/tmp}"; return; }
-  mkdir -p "$dir/tmp" 2>/dev/null && chmod 700 "$dir/tmp" 2>/dev/null
+  [[ ! -L "$dir/tmp" ]] || { echo '临时目录不能是软链接。' >&2; return 1; }
+  mkdir -p "$dir/tmp" || return 1
+  [[ -d $dir/tmp && -O $dir/tmp && ! -L $dir/tmp ]] || return 1
+  chmod 700 "$dir/tmp" || return 1
   # 清理自己遗留的旧临时目录（>1 天、严格命名、非软链接），防中断残留累积
   find "$dir/tmp" -maxdepth 1 -name 'vpsdazi-tool.*' -type d -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
   find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'vpsdazi-tool.*' -type d -user root -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
   printf '%s' "$dir/tmp"
+}
+
+tool_private_tmpdir() {
+  local base prefix=vpsdazi-tool
+  base=$(tool_tmp_base "$1") || return 1
+  [[ $base == /* && -d $base && ! -L $base ]] || return 1
+  if [[ $1 == acme ]]; then prefix=vpsdazi-acme; fi
+  mktemp -d "$base/$prefix.XXXXXXXX"
 }
 
 # POSIX sh 单引号转义：script -c / acme reloadcmd 可能由 dash 执行，
@@ -2787,7 +2835,7 @@ tool_run_external() {
     return 1
   fi
   local tmpdir script rc script_name
-  tmpdir=$(mktemp -d "$(tool_tmp_base "$id")/vpsdazi-tool.XXXXXX") || {
+  tmpdir=$(tool_private_tmpdir "$id") || {
     echo "无法创建临时目录，未执行。" >&2
     [ "$_iperf_guard" -eq 1 ] && tool_iperf3_guard_end
     return 1; }
@@ -3133,7 +3181,7 @@ tool_archive_upgrade_locked() { # $1=id $2=svc(可空) $3=dest
   confirm_danger "确认升级 $cmd_name 到官方最新版吗？输入 y 继续。" \
     || { echo "已取消，没有升级 $cmd_name。"; return 2; }
   local tmpdir new_bin new_ver bak=""
-  tmpdir=$(mktemp -d "$(tool_tmp_base "$id")/vpsdazi-tool.XXXXXX") || return 1
+  tmpdir=$(tool_private_tmpdir "$id") || return 1
   if ! tool_archive_fetch_locked "$id" "$tmpdir"; then
     rm -rf "$tmpdir"; return 1
   fi
@@ -3837,7 +3885,7 @@ tool_run_archive() {
   if [ -z "$url" ]; then echo "$id 暂不支持架构 $arch 或官方最新版解析失败。" >&2; return 2; fi
   command -v curl >/dev/null 2>&1 || { echo "没有 curl，未执行。" >&2; return 1; }
   local file rc
-  tmpdir=$(mktemp -d "$(tool_tmp_base "$id")/vpsdazi-tool.XXXXXX") || return 1
+  tmpdir=$(tool_private_tmpdir "$id") || return 1
   file="$tmpdir/pkg"
   curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 "$url" -o "$file" || { echo "下载失败，未执行。" >&2; rm -rf "$tmpdir"; return 1; }
   mkdir -p "$tmpdir/x"
@@ -4083,6 +4131,7 @@ _tool_docker_rollback_sources() { # list list_bak key key_bak
 }
 # Docker：官方 apt 源安装（不用 get.docker.com 管道）
 tool_docker() {
+  local -x DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT=''
   tool_is_tty || { echo "Docker 需要交互终端。" >&2; return 2; }
   if command -v docker >/dev/null 2>&1; then
     docker --version
@@ -4361,7 +4410,7 @@ tool_acme_ensure() {
   tool_ensure_deps acme || return 1
   command -v curl >/dev/null 2>&1 || { echo "没有 curl，无法下载 acme.sh。" >&2; return 1; }
   local tmpdir actual
-  tmpdir=$(mktemp -d "$(tool_tmp_base acme)/vpsdazi-acme.XXXXXX") || return 1
+  tmpdir=$(tool_private_tmpdir acme) || return 1
   # 下载官方 master 最新版完整包（内含 acme.sh 与 dnsapi 等）
   if ! curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
       "$(tool_lock_field acme path)" -o "$tmpdir/acme.tar.gz"; then
@@ -4937,7 +4986,7 @@ tool_pause_after_run() {
   tool_is_tty || return 0
   local fn
   for fn in "${FUNCNAME[@]+"${FUNCNAME[@]}"}"; do
-    case "$fn" in menu_toolbox|menu_toolbox_cat|_run_oneclick_locked) return 0 ;; esac
+    case "$fn" in menu_toolbox|menu_toolbox_cat|menu_tool_library|_vp_backup_menu|_run_oneclick_locked) return 0 ;; esac
   done
   printf '按回车返回…'
   if [ -r /dev/tty ]; then
@@ -4950,6 +4999,16 @@ tool_pause_after_run() {
 
 tool_run() {
   case "${1:-}" in
+    tmux|lnav|btop|nethogs|lazydocker|dockcheck|gatus|docker-volume-backup)
+      if [[ $# != 1 ]] || ! tool_is_tty; then
+        echo '请在交互终端选择工具，不接受额外参数。' >&2
+        return 2
+      fi ;;
+  esac
+  case "${1:-}" in
+    # 交互查看、终端会话和单次网页计时仅在依赖安装期间持有系统变更锁。
+    tmux|lnav|btop|nethogs|http-timing)
+      _tool_run_inner "$@" ;;
     # 只读工具不阻断、不取锁
     overview|firewall-check|listeners|failed-services|apt-diagnose|dns-cert|backup-local|nat-ipv6)
       _tool_run_inner "$@" ;;
@@ -5022,6 +5081,7 @@ tool_release_gate() { # id
   case "$kind" in
     internal) return 0 ;;
     external)
+      if [ "$1" = dockcheck ] && [ -z "$(tool_lock_field regctl repo 2>/dev/null)" ]; then return 1; fi
       if [ -n "$(tool_lock_field "$1" repo 2>/dev/null)" ]; then return 0; fi
       # docker 官方 apt 源：catalog 标记官方源、无 lock 条目为例外
       case "$1" in docker) return 0 ;; esac
@@ -5098,7 +5158,7 @@ EOF
       # external 写系统工具同样过 write_gate（tty/root/系统识别；
       # Debian/Ubuntu 全版本放行，衍生提示继续，不拒版本）
       case "$id" in
-        tcpfit|warp|docker|acme|caddy|nezha|ddns|restic|rclone)
+        tcpfit|warp|docker|acme|caddy|nezha|ddns|restic|rclone|lazydocker|dockcheck|gatus|docker-volume-backup)
           tool_write_gate || return 2 ;;
       esac
       if [ "$id" = "xui" ]; then
@@ -5121,6 +5181,8 @@ EOF
         nexttrace|speedtest) tool_run_binary "$id" "$@" ;;
         caddy|nezha|ddns|restic|rclone|ecs) tool_run_archive "$id" "$@" ;;
         docker) tool_docker "$@" ;;
+        lazydocker|dockcheck) tool_docker_cli_app "$id" "$@" ;;
+        gatus|docker-volume-backup) tool_container_app "$id" "$@" ;;
         *) tool_run_external "$id" "$@" ;;
       esac
       return $?
@@ -5182,6 +5244,10 @@ EOF
         dns-cert) tool_readonly_dns_cert "${1:-}"; return $? ;;
         backup-local) tool_backup_list; return $? ;;
         nat-ipv6) tool_readonly_nat_ipv6; tool_readonly_offer_ss "$id"; return 0 ;;
+        tmux|lnav|btop|nethogs)
+          tool_terminal_app "$id" "$@"; return $? ;;
+        http-timing)
+          tool_http_timing "$@"; return $? ;;
         htop|ncdu|mtr|iperf3|rsync|vnstat)
           tool_run_pkg_tool "$id" "$@"; return $? ;;
         *)
@@ -5328,7 +5394,7 @@ tool_self_update_notice() {
       fi
     elif command -v curl >/dev/null 2>&1; then
       _body=$(curl -fsS --connect-timeout 2 --max-time 3 \
-        https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh 2>/dev/null) || _body=""
+        https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh 2>/dev/null) || _body=""
     fi
     _latest=$(printf '%s\n' "$_body" \
       | sed -n 's/^VPSDAZI_RELEASE_VERSION="\([0-9][0-9.]*\)".*/\1/p' | head -n1)
@@ -5338,9 +5404,9 @@ latest=$_latest" || true
   fi
   if [ -n "$_latest" ] && tool_version_newer "$_latest" "$_cur"; then
     if declare -F ui_dim >/dev/null 2>&1; then
-      ui_dim "提示：联网查版本发现新版 v$_latest（当前 v$_cur），不会自动更新；想更新就退出后重跑一行安装：bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh)" 2
+      ui_dim "提示：联网查版本发现新版 v$_latest（当前 v$_cur），不会自动更新；查看变更 https://github.com/ithtelab/ithte-vps" 2
     else
-      echo "  提示：联网查版本发现新版 v$_latest（当前 v$_cur），不会自动更新；想更新就退出后重跑一行安装：bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh)"
+      echo "  提示：联网查版本发现新版 v$_latest（当前 v$_cur），不会自动更新；查看变更 https://github.com/ithtelab/ithte-vps"
     fi
   fi
   return 0

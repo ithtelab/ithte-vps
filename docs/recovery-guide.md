@@ -18,10 +18,10 @@ VPS搭子会记录自身的配置改动，并为支持的关键修改提供备�
 在仍可登录的服务器上，以 root 运行：
 
 ```bash
-vpsdazi history
+vp history
 ```
 
-根据实际菜单查看历史记录、配置变化、备份和恢复入口。只看记录可使用 `vpsdazi history --raw`。
+根据实际菜单查看历史记录、配置变化、备份和恢复入口。只看记录可使用 `vp history --raw`。
 
 如果存在 SSH 或 UFW 自动恢复任务，优先按程序提供的方式处理。取消恢复前应确认相关配置确实生效、新的独立登录可用，而不是只看原 SSH 窗口还在线。
 
@@ -30,8 +30,8 @@ vpsdazi history
 可先运行只读诊断：
 
 ```bash
-vpsdazi diagnose ssh
-vpsdazi status
+vp diagnose ssh
+vp status
 ```
 
 以下命令也可辅助查看状态（不同系统的 SSH 服务名可能不同）：
@@ -64,7 +64,7 @@ journalctl -u ssh.service -n 50 --no-pager
 ## 4. 恢复某次优化前的配置
 
 1. 确认当前登录稳定、有可用的救援入口，且没有正在冲突的恢复事务。
-2. 打开 `vpsdazi history`，选择实际菜单中的配置恢复入口；先查看备份内容和预计影响。
+2. 打开 `vp history`，选择实际菜单中的配置恢复入口；先查看备份内容和预计影响。
 3. 核对备份完整性、目标路径以及当前配置是否被其他程序改动。
 4. 保存当前配置及重要业务数据，安排合适的维护时间，再明确确认恢复。
 5. 恢复后检查服务状态、实际监听、防火墙及新的独立 SSH 登录。
@@ -85,20 +85,16 @@ journalctl -u ssh.service -n 50 --no-pager
 
 配置备份不等于整机备份。即便校验和正确，也不能保证服务一定正常启动。
 
-## 6. 程序更新回退与卸载
+## 6. 源码、系统配置和容器数据
 
-程序版本回退和系统配置恢复是两件事。安装器支持在存在已登记且完整的上一版本时使用 `--rollback`：
+`vp history` 负责兼容流程留下的操作记录与配置恢复。源码版没有独立的系统级安装，旧安装器的 `--rollback` 只适用于它自己登记过的版本。不要用旧版回退或卸载命令处理这份源码。移除源码前先核实待恢复事务与备份位置。
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh) --rollback
-```
+Gatus 通过 `vp run gatus` 管理。按提示停止后可选择移除本工具创建的容器和空闲网络。配置与 SQLite 历史仍保留在 `/var/lib/ithte-vps/gatus.*`。
 
-该命令以 root 执行，信任当前安装入口，并由安装器核对上一版本。回退程序不等于撤销此前已经执行的系统配置。
-
-卸载 VPS搭子会移除程序及本地状态、日志和配置备份，不会自动恢复 SSH、防火墙、时区或卸载其他已安装软件。先在安全位置保存需要的记录，再卸载。若有待恢复事务，应先处理完毕。
+卷备份保存在 `/var/lib/ithte-vps/backup.<卷名>.<随机串>/data.tar.gz`。恢复前请核对路径、备份来源及压缩包完整性。先在独立空卷上恢复 `backup/data/` 下的文件并核对属主、权限、内容和应用可用性，保留原卷直到验证通过。归档未经加密，另存异地时请保护访问权限。正在写入的数据库应先使用数据库工具导出一致性备份。
 
 ## 7. 如何反馈
 
-到 [GitHub Issues](https://github.com/johnnyliat/vpsdazi/issues) 提供以下脱敏信息：操作系统与内核、`vpsdazi --version`、出错步骤、预期结果、实际提示、是否仍有可用登录或恢复任务。安全漏洞请按 [安全问题反馈](../SECURITY.md) 处理，不公开可利用细节。
+到 [GitHub Issues](https://github.com/ithtelab/ithte-vps/issues) 提供以下脱敏信息：操作系统与内核、`vp --version`、出错步骤、预期结果、实际提示、是否仍有可用登录或恢复任务。安全漏洞请按 [安全问题反馈](../SECURITY.md) 处理，不公开可利用细节。
 
 [返回项目首页](../README.md)

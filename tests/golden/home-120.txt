@@ -10,8 +10,7 @@
   Kernel  : 6.12     BBR : 未开  CPU: 2 核
   Memory  : 2.0 GB   Disk: 40 GB（已用 20%）
   SSH     : 端口 22  密码: 已开  UFW: 未启用
-  TG      : https://t.me/JohnnyMsgBot
-  GitHub  : https://github.com/johnnyliat/vpsdazi
+  GitHub  : https://github.com/ithtelab/ithte-vps
   ───────────────────────────────────────────────────────────────────────────
 
   [1]  VPS 新机一条龙优化
