@@ -477,12 +477,12 @@ else
 bad "非测试模式假 curl 失败时安装中止"
 fi
 assert_contains "非测试模式打印写死的固定地址" "$OUT" \
-"https://codeload.github.com/johnnyliat/vpsdazi/tar.gz/$PIN"
+"https://codeload.github.com/ithtelab/ithte-vps/tar.gz/$PIN"
 assert_contains "非测试模式说明已忽略 SOURCE_DIR" "$OUT" \
 "已忽略 VPSDAZI_SOURCE_DIR"
 assert_not_contains "非测试模式不打印测试横幅" "$OUT" "【测试模式】"
 assert_contains "curl 实际收到固定地址" "$(cat "$TMP/curl.log")" \
-"https://codeload.github.com/johnnyliat/vpsdazi/tar.gz/$PIN"
+"https://codeload.github.com/ithtelab/ithte-vps/tar.gz/$PIN"
 assert_not_contains "curl 没收到环境变量里的地址" "$(cat "$TMP/curl.log")" \
 "example.invalid"
 assert_eq "下载失败后 current 不变" "$CUR_BEFORE" \

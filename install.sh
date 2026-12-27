@@ -1,6 +1,6 @@
 #!/bin/bash
-# VPS 搭子 vpsdazi 7.0.7 一行安装入口：用户只敲一行命令，不用克隆仓库。
-#   bash <(curl -fsSL https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh)
+# iThte VPS 兼容安装器。独立发行前保持远程安装关闭，源码版从 bin/vp 启动。
+# 以下说明适用于原有 vpsdazi 安装布局，仅供兼容与回归测试。
 # 做什么：下载固定版本、逐文件校验、装到独立版本目录、原子切换 current、
 #       切换后自检（--version + doctor），打开中文菜单。
 # 好处：不用懂 git 和目录结构。首次安装敲这一行；日常打开只敲 vpsdazi；
@@ -29,38 +29,45 @@ set -eu
 # ---- 固定版本与校验清单（发布时由协调人填入，不要手改） ----
 VPSDAZI_RELEASE_VERSION="7.0.7"
 # 协调人推送后把占位符换成发布 commit 的完整 40 位 SHA。
-VPSDAZI_PIN_COMMIT="2e71e7c3c2cdc454e08b063465266ad16001749a"
+VPSDAZI_PIN_COMMIT="UNPUBLISHED"
 # MANIFEST 每行格式：相对路径 空格 sha256。由 scripts/gen-manifest.sh 生成，
 # 填入下面两个标记之间（保留标记行）。为空或仍是占位时安装器拒绝安装，
 # 绝不跳过校验。
 MANIFEST_TEXT=$(cat <<'__VPSDAZI_MANIFEST_EOF__'
 __MANIFEST_BEGIN__
 LICENSE 2fb99e49d877c23706f49c270297f9e3429089c61b93043ef4f4a9cd0cfc7cf7
-README.md 053d95dbb0ba5f8f617721b01de2211c4d26bf87ff81e9f791a0d3871712a196
-bin/vpsdazi 58d27244127abd1f0e7a2f6ed3d8eb02f38001807df1e02d41aac6795ecb347a
-catalog/locks.tsv cf40420c67d4e51fc2222f66eb2c96dd72d6f7e1553b65300deccac600bd223d
-catalog/tools.tsv cb6d26382d9a8f30c3dc9e4d74347a0ee7a1ee7b7729f69aa5070ba5d3b9ecdd
-core/commands.sh 524ab322d25c8c84b6722777b36701a67b306b8866000deb4f43bc3fb00c4f4b
-core/detect.sh 67cfe39d30d2902ca60253fa3ecdd5a99301ac1ca13ad950294778069bf806bf
+README.md dfddbf48a04c7c6bc21afa4acd82c9406e6b86147cd02318cae254fe6bd3c041
+bin/vp c6573166e7171850ddad613d5dc796e264145fec8dbcc03df66fbea6a72fab98
+bin/vpsdazi 796edb4df6643aff6356b700ba99c7b12007d41b339c60202443e6ea51919757
+catalog/locks.tsv 56c301931f0c0bd9df3901b9bff0464ff4f9d8e93ca8bf5e6e81f556eb2ee863
+catalog/tools.tsv be00478865a726fc208dd2a64649321aee0c9d46a4b448d102205e9625ec6e91
+core/commands.sh 20d71e0ff39ee5f12408319e6e0b3e1ac4beea4c296df0537a3e7fb1519f8274
+core/detect.sh e9cfedce3bb59c636f33db7ea4e51ebff4e9dc3fd2d985bc877af7a4164082ed
 core/diagnostics.sh 935fca1299124d5272c91fa734224235f0f71871be9ad828130c7623008aeb28
 core/exec.sh e2d15fb1dd30eedf369838a9e08cbe03247f24fb27c480b64cf025aa48cd01b6
 core/rules.sh b8e45b1b0efe576cdc7b0c66bb349214b5a3fc87d0b4d99b74cfb89025b8f911
-core/state.sh fe82e54378a07a835fcd17ab5147984fe92d1d1fd1c9ae4b770d042693788833
-core/toolbox.sh 080d800731cdf5587394790a4d61f723a80754e20bce4f6c2ebf95e6905809c9
-core/ui.sh 928d0a726006ac177f7ce3fbf842668d7bed7b1bb7cdcbf83d8ef51fffb018fe
+core/state.sh d858f05c867647eea9b7781917ea433077f49774eb40455c867e63e537feba9f
+core/toolbox.sh 020cd60859df82b1f8624436637e3025e69bccbcc91fdebfe6906f40d03f0aed
+core/tools-containers.sh ebeb1326402ecc38fe526d463d516e5b3d928eef32be424b8e6c8d782c36794f
+core/tools-docker-cli.sh 84da9dcd8ab7a15b5c7f4cb782d7889fa9c6d7efb6b3e5b7db0f914186432f5e
+core/tools-library.sh 41800073bd0b37621658e650abf7a58f2ef3351d090bdf18a2f7856d2f4149d8
+core/tools-runtime.sh 9162c9b0d83d12be9258349c4c51ea873dbdfd6be53786a746db7c98b452e1fe
+core/tools-terminal.sh 73e056fc631edf95acd07d8b6c40bfea6936a4d261628279492080434f48e40d
+core/ui.sh 1f9e0b5be0803c30eb2f9ae6107352e46622cde9a2dd285bc570a4e27dbf6bd3
+core/vp.sh b0bfaed10033f663fb34dd71b8eb9df779a2c54acfb8cf5386525ce796e00172
 docs/ONECLICK_DESIGN.md 14bc6fc5fe77f6cedbfea2ca2cf47ee51d892b6c4c06044cf9a55620315dbcbb
 docs/TEST_MATRIX.md 7fafdd1900298079ea8529f60950912a9175cd5af398dd1339c063408b383230
 docs/V6_HANDOFF.md 9aa57a1718dadf0cfc98746b8fb66e0d27f9504ddbe1032a263387e25fc1bf51
-docs/beginner-guide.md 0fd365f1519b2767e43c0c71b54a7b97c19f6609b52518c5df32836a253bfb5a
+docs/beginner-guide.md 83d2bc9aebf7e3547251a9e4616f0aff61156e1d6b3ca5ebb5af670b4db1917e
 docs/history/audit-v201.md e245237a8ebeb8de9bf7b578789a37fcc101436834c4e85ef420cd8bafb21a86
 docs/history/handoff.md 5907fd3c971ed54b218b67bd0f46b25c38854d682d8a098b416279e0e69d4ef3
 docs/history/roadmap.md 487b9570c122c683504dc189c2ad4e8a399b33c07ed9e8d7f8deb8b3ccd9d99f
 docs/history/security-model.md 94ce544c338a0e1cd36264e25de0f38c86b1d5824884c6b10a7d0c458427090f
 docs/history/tool-selection.md ba389e07fa4e9d371567fbfee31946a22fa8fe45e74e89283d2bf7711de62c97
 docs/history/tool-source-audit.md 588612548bf27079a19a6920c7c3895da66ef716edb89ea330fe4ffaf17687fb
-docs/recovery-guide.md a26115d0ff9d483f474a50f8b6edfbc32554eeb32cbbff944fa17eb795c8058d
+docs/recovery-guide.md 4186aa07979141c2059f4b8234927ab9b3f18d6d0c770ccc9d760eddaefda24a
 scripts/check-release.sh a3ef8d9061dd6c2376b15a272a6920dbf28faf38386fa4b5d222abf7f3535367
-scripts/check-upstreams.sh 5abad27653fd51334a9ff822fefe047deb4ffc6d6b583fd161ec61daef205353
+scripts/check-upstreams.sh b13970c6fccf14047578db768bf236ce621e60dff6694e5f1e2b4ae4976ed114
 scripts/gen-manifest.sh 40dd56d58e66e3f01f7ce795251880fb7bc24a609c280eadea05cf5dbad129ae
 scripts/test-safety-net.sh 91906cf2cdb7a82e84c1bad13e4d3b97d3b3293cd9358b3449951f13f16041d0
 __MANIFEST_END__
@@ -106,7 +113,7 @@ __VPSDAZI_LEGACY_511_EOF__
 # 下载地址写死，不接受任何环境变量覆盖。仅测试模式
 # （VPSDAZI_TEST_MODE=1）才允许用本地目录或测试 tarball 地址代替，
 # 且会打印醒目横幅；正式安装请勿设置测试模式。
-DOWNLOAD_URL="https://codeload.github.com/johnnyliat/vpsdazi/tar.gz/$VPSDAZI_PIN_COMMIT"
+DOWNLOAD_URL="https://codeload.github.com/ithtelab/ithte-vps/tar.gz/$VPSDAZI_PIN_COMMIT"
 TEST_MODE=0
 if [ "${VPSDAZI_TEST_MODE:-}" = "1" ]; then
   TEST_MODE=1
