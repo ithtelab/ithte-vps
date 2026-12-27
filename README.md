@@ -1,26 +1,38 @@
-# iThte VPS · 黑天鹅
+<p align="center"><a href=".github/README.md">项目首页</a>　·　<a href=".github/README.en.md">English</a></p>
 
-[![CI](https://github.com/ithtelab/ithte-vps/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ithtelab/ithte-vps/actions/workflows/ci.yml)
-[![Integration](https://github.com/ithtelab/ithte-vps/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/ithtelab/ithte-vps/actions/workflows/integration.yml)
+<a href=".github/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/cover-zh-dark.png"><img src="assets/readme/cover-zh.png" alt="黑天鹅 · iThte VPS，从首次登录到日常运维" width="100%"></picture></a>
 
-面向 Debian / Ubuntu 的中文 SSH 工具箱。用 `vp` 查看主机状态、初始化新机、管理常用脚本或排查故障。桌面终端用双列菜单，手机窄屏用单列。
+<div align="center">
 
-[完整工具目录](planning/TOOLBOX.md) · [新手指南](docs/beginner-guide.md) · [备份与恢复](docs/recovery-guide.md) · [维护规范](CONTRIBUTING.md) · [更新记录](CHANGELOG.md)
+# iThte VPS · 使用指南
+
+面向 Debian / Ubuntu 的中文 SSH 工具箱。按任务查菜单，按命令直达工具。
+
+**[快速开始](#快速开始)**　**[三大功能](#三大功能)**　**[常用命令](#常用命令)**　**[更新卸载](#更新与卸载)**
+
+[![CI](https://github.com/ithtelab/ithte-vps/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ithtelab/ithte-vps/actions/workflows/ci.yml) &nbsp; [![Integration](https://github.com/ithtelab/ithte-vps/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/ithtelab/ithte-vps/actions/workflows/integration.yml)
+
+</div>
 
 ## 快速开始
 
-这是 **iThte VPS 源码开发版**，沿用 vpsdazi 基础版本 7.0.7。独立安装版尚未发布，远程安装已关闭。主菜单需要 root，普通用户可以使用 `./bin/vp toolbox` 或 `./bin/vp check --plan` 查看目录或方案。
-
-在你管理的服务器上，选择由 root 独占的目录，核对仓库来源和代码后执行。以下示例需要 Git，已用 root 登录可省略第一行。
+当前为**源码开发版**，沿用 vpsdazi 基础版本 7.0.7，尚未开放远程安装。准备好 Git，用 root 登录自己管理的 VPS，或先执行 `sudo -i`。选择仅由 root 控制的目录，核对仓库来源后运行。
 
 ```bash
-sudo -i
-git clone https://github.com/ithtelab/ithte-vps.git
-cd ithte-vps
-./bin/vp
+git clone https://github.com/ithtelab/ithte-vps.git &&
+cd ithte-vps &&
+export PATH="$PWD/bin:$PATH" &&
+vp
 ```
 
-若想在本次 SSH 会话里直接输入 `vp`，在仓库根目录执行 `export PATH="$PWD/bin:$PATH"`。这只改变本次会话的命令搜索路径。
+上面的 `PATH` 设置只在当前会话生效。下次登录时，可进入仓库直接运行 `./bin/vp`。主菜单需要 root，普通用户可以用 `./bin/vp toolbox` 查目录，或用 `./bin/vp check --plan` 查看方案。
+
+<a href="assets/readme/terminal-home.png"><picture><source media="(max-width: 540px)" srcset="assets/readme/terminal-compact.png"><img src="assets/readme/terminal-home.png" alt="iThte VPS 首页，主机概览和八项菜单" width="100%"></picture></a>
+
+<p align="center"><kbd>D</kbd> 主机详情　 ·　 <kbd>R</kbd> 刷新　 ·　 <kbd>0</kbd> 退出　 ·　 <a href="assets/readme/terminal-compact.png">查看手机窄屏</a></p>
+
+<details>
+<summary>首页的八个入口与显示设置</summary>
 
 | 入口 | 功能 | 入口 | 功能 |
 | --- | --- | --- | --- |
@@ -29,7 +41,9 @@ cd ithte-vps
 | 5 | 应用部署 | 6 | 安全管理 |
 | 7 | 备份与恢复 | 8 | 工具箱设置 |
 
-首页按 `D` 查看详情、`R` 刷新、`0` 退出。设置里的配色和精简标题只影响当前会话。主机概览只使用本机数据，无法确认的项目显示未知或 `--`。
+设置里的配色和精简标题只影响当前会话。主机概览只使用本机数据，无法确认的项目显示未知或 `--`。
+
+</details>
 
 > [!IMPORTANT]
 > 兼容入口 `bin/vpsdazi` 和原九步流程仍使用 `/var/lib/vpsdazi` 的配置备份与历史。已有原版安装时请先备份，避免多份源码交替修改同一台主机。新增容器的配置、历史与卷归档保存在 `/var/lib/ithte-vps`。
@@ -38,7 +52,12 @@ cd ithte-vps
 
 ### 1. 新机初始化
 
-先看当前状态和推荐目标，再逐项选择。新机侧重基础配置和调优，已有业务的机器优先保留现有服务及合法配置。
+**先运行 `vp check --plan`，对照当前配置和建议。** 这条命令只显示方案。准备好后，在首页选 `1` 逐项确认，已有业务的机器会优先保留现有服务及合法配置。
+
+[![测试机的时区、时间同步、Swap 和 BBR 状态](assets/readme/terminal-plan.png)](assets/readme/terminal-plan.png)
+
+<details>
+<summary>展开九步初始化项目与默认推荐</summary>
 
 | 步骤 | 优化项目 | 默认推荐 |
 | :---: | --- | --- |
@@ -52,19 +71,20 @@ cd ithte-vps
 | 08 | 防火墙安全配置 | 四选一放行：SSH 实际端口+80/443、只 SSH、SSH+自定义、跳过。已有规则保留，已有外来默认拒绝策略时停手并保持现有防火墙不变，内核确证不支持 IPv6 时不要求 IPv6 放行 |
 | 09 | SSH 防爆破保护 | [Fail2ban](https://github.com/fail2ban/fail2ban)：10 分钟内失败 10 次，封禁该 IP 访问本机全部端口 1 小时 |
 
-支持按需自定义、查看详情和跳过。结束后查看优化结果与服务器交接单。中断后可重新检查并继续未完成的项目。
+</details>
 
-只想先看看推荐方案，不修改系统：
-
-```bash
-vp check --plan
-```
+每步可以查看详情、调整或跳过，结束后可查看结果与服务器交接单。中断后可重新检查并继续未完成的项目。改 SSH 或防火墙前，请保留原登录窗口，并准备好第二个连接。
 
 ### 2. 常用脚本
 
-精选保留 10 个固定编号。完整分类同时列出精选，标注对应的快捷编号。目录共 53 项，其中 51 项可按条件运行。DD 重装系统和更换内核只提供风险说明。
+首页选 `2`，或运行 `vp toolbox`。10 个精选编号固定不变，8 个分类中也会标出对应的快捷编号。[完整目录](planning/TOOLBOX.md)共 53 项，其中 51 项可按条件运行。DD 重装系统和更换内核只提供风险说明。
+
+[![常用脚本中的十个精选入口和八个分类](assets/readme/terminal-tools.png)](assets/readme/terminal-tools.png)
 
 按 `F` 查看收藏，`R` 查看最近使用，`S` 搜索。在搜索结果输入 `F2` 收藏或取消收藏第 2 项。在最近使用输入 `D2` 移除第 2 条记录。直接输入数字仍需经过和分类相同的权限检查与确认。
+
+<details>
+<summary>常用精选 · 01 到 10</summary>
 
 | 编号 | 常用精选 | 用途 |
 | :---: | --- | --- |
@@ -79,8 +99,10 @@ vp check --plan
 | 09 | [Speedtest CLI](https://www.speedtest.net/apps/cli) | 公网带宽测速 |
 | 10 | [acme.sh](https://github.com/acmesh-official/acme.sh) | HTTPS 证书申请与续期 |
 
+</details>
+
 <details>
-<summary>更多工具 · 八大分类</summary>
+<summary>八大分类 · 11 到 18</summary>
 
 | 分类 | 部分工具与功能 |
 | --- | --- |
@@ -115,7 +137,10 @@ vp check --plan
 
 ### 3. 日常运维
 
-将日常运维中常用的 Linux 原生命令整理成中文菜单，查看类操作直接运行，修改类操作按风险确认。
+首页选 `3`，或运行 `vp commands`。查看类操作直接运行，修改类操作按风险确认。查服务、端口和日志时优先使用本机已有的 Linux 命令。
+
+<details>
+<summary>日常运维的七类操作</summary>
 
 | 分类 | 常用操作 |
 | --- | --- |
@@ -126,6 +151,8 @@ vp check --plan
 | 软件管理 | 查看更新、安装、升级、卸载软件 |
 | 日志排查 | 服务日志、系统错误、内核与 OOM 记录 |
 | SSH、安全与时间 | 登录记录、SSH 状态、时区、同步及重启检查 |
+
+</details>
 
 此菜单不额外下载第三方脚本，缺少相关系统工具时会提示。
 
@@ -168,7 +195,7 @@ vp --help                 # 完整命令帮助
 - 改 SSH 密钥、端口或防火墙时，保留原登录窗口，按提示在自己的设备上测试新连接。本机防火墙与云安全组是两回事，外部规则需要在对应平台管理。
 - 配置备份不是整机快照，不能撤销所有软件升级和第三方工具改动。测速、测评可能产生较大流量，第三方工具也可能联网提交报告。
 
-详细操作见 [新手指南](docs/beginner-guide.md) 和 [备份与恢复指南](docs/recovery-guide.md)。
+[新手指南](docs/beginner-guide.md) · [备份与恢复指南](docs/recovery-guide.md) · [验收记录](planning/VALIDATION.md) · [更新记录](CHANGELOG.md)
 
 ## 更新与卸载
 
