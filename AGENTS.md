@@ -1,4 +1,11 @@
-# AGENTS.md — vpsdazi 开发纪律
+# AGENTS.md — iThte VPS 维护指引
+
+先读 [维护规范](CONTRIBUTING.md) 和 [工具目录](planning/TOOLBOX.md)。本仓库为
+`ithtelab/ithte-vps`，上游为 `johnnyliat/vpsdazi`。区分设计与现有行为，
+不要把计划中的入口当成已发布功能。GitHub 项目首页位于 `.github/README.md`。
+以下保留上游工程约束。变更菜单、入口或安装来源时同步核对文档和测试。
+
+## 上游 vpsdazi 开发纪律
 
 给在本仓库工作的开发者与 AI 助手。目标：让新手像有个老手在旁边一样，
 安全把 VPS 配好、用好、管好。正确 > 速度，实际效果 > 表面成功，

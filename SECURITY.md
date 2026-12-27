@@ -1,10 +1,10 @@
-# 安全说明与问题反馈
+# iThte VPS 安全说明与问题反馈
 
-VPS搭子涉及 root 权限、远程登录和系统配置。欢迎报告安全问题，尤其是可能导致 SSH 失联、权限异常、配置误删、命令注入、密钥泄露或安装文件被篡改的情况。
+本仓库基于 VPS搭子开发，涉及 root 权限、远程登录和系统配置。欢迎报告安全问题，尤其是可能导致 SSH 失联、权限异常、配置误删、命令注入、密钥泄露或安装文件被篡改的情况。
 
 ## 如何报告
 
-如果仓库启用了 GitHub 私密漏洞报告功能，请通过 [Security 页面](https://github.com/johnnyliat/vpsdazi/security) 提交。没有该入口时，可通过 [Telegram 联系](https://t.me/JohnnyMsgBot) 先联系维护者，约定合适的私下反馈方式。普通功能问题使用 [Issues](https://github.com/johnnyliat/vpsdazi/issues)。
+请通过本仓库的 [GitHub 私密漏洞报告](https://github.com/ithtelab/ithte-vps/security/advisories/new) 提交安全问题。普通功能问题使用 [Issues](https://github.com/ithtelab/ithte-vps/issues)。如发现上游也受影响，请在私密报告中说明对应版本。
 
 建议提供：
 
@@ -24,4 +24,4 @@ VPS搭子涉及 root 权限、远程登录和系统配置。欢迎报告安全�
 
 维护者会根据实际可复现性与影响处理问题。请以仓库最新正式源码、修复记录和实际行为为准。
 
-[返回项目首页](README.md)
+[返回项目首页](.github/README.md)
