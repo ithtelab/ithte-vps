@@ -2425,7 +2425,16 @@ for _bad in '选 3 排查' '26 网络排查向导' 'Swap 1G+BBR' 't 选 tcpfit' 
   if grep -rq "$_bad" bin core docs/beginner-guide.md; then not_ok "旧文案已清 $_bad"; else ok "旧文案已清 $_bad"; fi
 done
 if grep -q 'detect_cloud_security_group_guide' core/exec.sh && grep -q '继续受保护的测试' core/exec.sh; then ok "云安全组具体指引+确认"; else not_ok "云安全组具体指引+确认"; fi
-if grep -q 'run_oneclick; ui_pause' bin/vpsdazi; then ok "一条龙后无条件暂停看交接单"; else not_ok "一条龙后无条件暂停"; fi
+# 两个菜单共用同一入口。交接单与错误提示都要保留，预检直接返回时不再等一次回车。
+if grep -q '1) vp_init_menu' bin/vpsdazi && grep -q '1|01) vp_init_menu' core/vp.sh && (
+  # shellcheck source=core/ui.sh
+  . "$REPO_DIR/core/ui.sh"
+  run_oneclick() { printf run; return "$init_rc"; }
+  ui_pause() { printf pause; }
+  for init_rc in 0 1; do [[ $(vp_init_menu) == runpause ]] || exit 1; done
+  init_rc=2
+  [[ $(vp_init_menu) == run ]]
+); then ok "一条龙完成或失败后暂停，取消即返回"; else not_ok "一条龙后暂停与取消返回"; fi
 if grep -q 'menu_tool_card\|menu_toolbox_pick' bin/vpsdazi; then not_ok "死代码已删"; else ok "死代码已删"; fi
 # ufw allow 失败取消安全网：源码断言 + 假命令模拟
 reset_case

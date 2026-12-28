@@ -685,7 +685,7 @@ assert_contains "巡检只报告不自动改" "$_up_out" "只报告不自动改"
 rm -rf "$_up_tmp"
 
 # 14 子测试串联：检测 / 执行 / 安装器 / 工具箱 / 黄金屏 / 故障注入 / 兼容矩阵
-for sub in test-detect test-exec test-install test-release test-update test-vp test-toolbox test-terminal-tools test-http-timing \
+for sub in test-detect test-exec test-install test-release test-update test-vp test-cloud test-cloud-maintenance test-toolbox test-terminal-tools test-http-timing \
            test-container-apps test-docker-cli test-library test-on-demand test-commands test-golden test-fault test-compat test-safety test-v6-regression test-v61-regression test-v703-group1 test-v703-group2 test-v703-group3 test-v703-seams test-v704 test-v705 test-v706 test-v707; do
   echo ""
   echo "== 子测试 $sub =="

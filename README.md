@@ -16,7 +16,7 @@
 
 ## 快速开始
 
-**iThte VPS 1.0.0**　·　用 root 登录，或先运行 `sudo -i`。确认系统有 Bash、curl、CA 证书、tar 和 flock，核对[安装器](install.sh)来源后，在 Bash 中执行这一行。
+**iThte VPS 1.1.0**　·　用 root 登录，或先运行 `sudo -i`。确认系统有 Bash、curl、CA 证书、tar 和 flock，核对[安装器](install.sh)来源后，在 Bash 中执行这一行。
 
 ```bash
 (set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh | bash)
@@ -69,7 +69,13 @@ cd ithte-vps &&
 
 ### 1. 新机初始化
 
-**先运行 `vp check --plan`，对照当前配置和建议。** 这条命令只显示方案。准备好后，在首页选 `1` 逐项确认，已有业务的机器会优先保留现有服务及合法配置。
+**先运行 `vp check --plan` 查看云监控预检摘要和九步方案。** 只想了解云厂商和本机性能监控插件时，运行 `vp cloud`。这两条命令都不会修改配置。
+
+首页选 `1` 或运行 `vp check`，先做[云监控预检](docs/beginner-guide.md#云监控预检)。按回车保留插件，继续查看九步方案。正式安装版只支持卸载通过校验的阿里云标准 CloudMonitor C++ 插件，单独确认后先备份再处理。
+
+腾讯云 BaradAgent、华为云 CES 和 DigitalOcean do-agent 仅提供官方维护指引。手动处理后，在说明页按 `2` 重新检测本机组件。若 `vp doctor` 提示上次维护未完成，请先[核对插件和备份](docs/recovery-guide.md#云监控插件的备份与恢复)。
+
+预检不占用九步进度。进入方案后逐项确认，已有业务的机器会优先保留现有服务及合法配置。
 
 [![测试机的时区、时间同步、Swap 和 BBR 状态](assets/readme/terminal-plan.png)](assets/readme/terminal-plan.png)
 
@@ -178,8 +184,9 @@ cd ithte-vps &&
 ```bash
 vp                       # 打开主菜单
 vp status                # 查看服务器状态
-vp check --plan          # 查看推荐方案
-vp check                 # 进入一条龙优化
+vp cloud                 # 只查云厂商与本机性能监控插件
+vp check --plan          # 查看云监控摘要和九步推荐方案
+vp check                 # 云监控预检后进入九步初始化
 vp toolbox               # 打开脚本合集
 vp commands              # 打开常用命令合集
 vp history               # 查看操作记录与配置恢复

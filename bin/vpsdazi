@@ -7,7 +7,7 @@ PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
 unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV CDPATH GLOBIGNORE IFS TMPDIR
 
-VPSDAZI_VERSION="1.0.0"
+VPSDAZI_VERSION="1.1.0"
 # 从真实入口定位当前版本，不借用其他安装的模块。
 SELF=$(readlink -e -- "$0") || exit 2
 VPSDAZI_HOME=$(cd -P -- "$(dirname -- "$SELF")/.." && pwd -P) || exit 2
@@ -26,7 +26,8 @@ case "${1:-}" in
   --ithte-vps)
     case "${2:-}" in --version|-V|version) printf 'iThte VPS %s\n' "$VPSDAZI_VERSION"; exit 0 ;; esac ;;
 esac
-if [[ ! -d $VPSDAZI_HOME/core || ! -f $VPSDAZI_HOME/core/release.sh ]]; then
+if [[ ! -d $VPSDAZI_HOME/core || ! -f $VPSDAZI_HOME/core/release.sh ||
+      ! -f $VPSDAZI_HOME/scripts/cloud-state.sh || ! -f $VPSDAZI_HOME/core/cloud.sh || ! -f $VPSDAZI_HOME/core/cloud-maintenance.sh ]]; then
   echo '程序模块缺失，请从 ithtelab/ithte-vps 重新安装。' >&2
   exit 2
 fi
@@ -70,6 +71,12 @@ fi
 # shellcheck source=core/tools-library.sh
 . "$VPSDAZI_HOME/core/tools-library.sh"
 
+# shellcheck source=scripts/cloud-state.sh
+. "$VPSDAZI_HOME/scripts/cloud-state.sh"
+# shellcheck source=core/cloud.sh
+. "$VPSDAZI_HOME/core/cloud.sh"
+# shellcheck source=core/cloud-maintenance.sh
+. "$VPSDAZI_HOME/core/cloud-maintenance.sh"
 # shellcheck source=core/release.sh
 . "$VPSDAZI_HOME/core/release.sh"
 
@@ -79,7 +86,8 @@ usage() {
   cat <<'EOF'
 iThte VPS · 新机初始化，VPS 常用脚本大合集，VPS 日常运维命令集
   vp                 打开中文菜单
-  vp check --plan    只看本机优化方案
+  vp cloud           只读识别云厂商和性能监控插件
+  vp check --plan    只看云监控预检与本机优化方案
   vp check           逐项优化（交互、需 root）
   vp toolbox         查看常用工具与八类目录
   vp commands        打开VPS 日常运维命令集（需 root）
@@ -269,10 +277,13 @@ cmd_doctor() {
     echo '当前从源码运行。'
   fi
   local f
-  for f in bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh core/tools-runtime.sh core/tools-terminal.sh core/tools-docker-cli.sh core/tools-containers.sh core/tools-library.sh core/vp.sh core/release.sh scripts/install-engine.sh bin/vp catalog/tools.tsv catalog/locks.tsv; do
+  for f in bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh core/tools-runtime.sh core/tools-terminal.sh core/tools-docker-cli.sh core/tools-containers.sh core/tools-library.sh core/vp.sh core/cloud.sh core/cloud-maintenance.sh core/release.sh scripts/cloud-state.sh scripts/install-engine.sh bin/vp catalog/tools.tsv catalog/locks.tsv catalog/cloudmonitor.tsv; do
     if [ -f "$VPSDAZI_HOME/$f" ]; then echo "  文件 $f：存在"; else echo "  文件 $f：缺失（安装不完整，重跑一行安装修复）"; fi
   done
   echo "状态目录：$(state_dir)"
+  if _vp_cloud_unresolved; then
+    echo "插件维护待核对。请检查 $(state_dir)/cloud-backups/ 下的 pending、before 和 operation.log。请勿公开备份。"
+  fi
   _log_bytes=0
   for _lf in "$(state_dir)/history.log" "$(state_dir)/managed.tsv" "$(state_dir)"/logs/*; do
     if [ ! -f "$_lf" ] || [ -L "$_lf" ]; then continue; fi
@@ -413,7 +424,7 @@ menu_main() {
           ui_pause; break ;;
       esac
       case "$(menu_number "$input" || echo invalid)" in
-        1) run_oneclick; ui_pause; break ;;
+        1) vp_init_menu; break ;;
         2) menu_toolbox; break ;;
         3) vpscmd_menu; break ;;
         0) echo "再见。"; return 0 ;;
@@ -427,7 +438,14 @@ main() {
   case "$cmd" in
     "") menu_main ;;
     status) ui_status ;;
+    cloud)
+      if (( $# != 1 )); then echo '用法：vp cloud（只读）' >&2; return 2; fi
+      vp_cloud_preview ;;
     check)
+      if (( $# > 2 )) || [[ $# == 2 && $2 != --plan ]]; then
+        echo "用法：vp check [--plan]" >&2
+        return 2
+      fi
       case "${2:-}" in
         --plan) ui_plan_preview ;;
         "") run_oneclick ;;

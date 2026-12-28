@@ -57,11 +57,15 @@ cd ithte-vps &&
 
 ## First login
 
-Use `vp check --plan` to see the current settings next to the recommendations without changing the system. The first two checks on this lab machine show that swap is configured and the system has yet to confirm clock synchronization.
+Run `vp cloud` to check the cloud provider and installed performance monitoring agents using local data only. Option **1 新机初始化** starts with the same [check](../docs/beginner-guide.md#云监控预检). Press Enter to keep the agents and continue to the nine-step plan.
+
+Only verified, standard installations of Alibaba Cloud's CloudMonitor agent qualify for removal after confirmation. For Tencent Cloud, Huawei Cloud and DigitalOcean, the toolbox links to the provider's instructions. Press `2` on that screen to check again after manual maintenance.
+
+`vp check --plan` shows both the cloud summary and the recommendations without making changes. The first two steps on this lab machine show that swap is configured and clock synchronization is still unconfirmed.
 
 [![First two checks in the nine-step plan, covering time, clock synchronization, memory and network settings](../assets/readme/terminal-plan.png)](../assets/readme/terminal-plan.png)
 
-Choose **1 新机初始化** to step through the plan. Review or skip each item. Keep the original SSH session open when changing keys, ports or firewall rules. Verify access from another session when prompted.
+Review or skip each item. Keep the original SSH session open when changing keys, ports or firewall rules. Verify access from another session when prompted.
 
 ## Bandwidth
 

@@ -56,6 +56,7 @@ journalctl -u ssh.service -n 50 --no-pager
 | `history.log` | 操作历史 |
 | `managed.tsv` | 工具箱管理过的配置及变更记录 |
 | `backups/` | 支持的配置备份及清单 |
+| `cloud-backups/` | 确认卸载阿里云 CloudMonitor 后建立的独立备份，仅限 root 访问 |
 | `snapshots/` | 一条龙优化前的配置快照（存在时） |
 | `logs/` | 详细运行日志 |
 | `oneclick-progress.txt` | 初始化进度（存在时） |
@@ -88,6 +89,18 @@ journalctl -u ssh.service -n 50 --no-pager
 | 网站、数据库及其他业务数据 | 需要独立的数据备份或整机快照 |
 
 配置备份不等于整机备份。即便校验和正确，也不能保证服务一定正常启动。
+
+### 云监控插件的备份与恢复
+
+确认卸载阿里云 CloudMonitor 后，工具箱先在 `/var/lib/ithte-vps/state/cloud-backups/` 下建立独立备份。备份与日志可能含有凭据，仅限 root 访问，请勿公开。九步配置快照和 `vp rollback` 都不能恢复插件。按其他厂商说明手动维护的组件不在此备份范围内。
+
+卸载失败时，工具箱会尝试恢复并复核。若 `vp doctor` 提示存在 `cloud-backups/*/pending`，说明上次维护尚未核实完成。**不要直接删除标记或备份。** 此时暂停新的九步配置写入、工具箱版本切换和程序卸载，仍可用 `vp cloud` 和 `vp check --plan` 查看现状。
+
+若有待核对提示却找不到 `pending`，请先检查备份目录能否读取、路径中是否有异常链接。无法确认目录归属时停止操作。
+
+1. 按提示找到对应的备份目录。查看 `before` 中的操作前状态和 `operation.log` 中的执行记录，核对原插件目录、systemd 服务文件与备份 `plugin/`、`unit`。若原件已移入备份目录，一并检查 `detached/`、`detached.service`。
+2. 核对本机进程、服务运行状态和开机启动设置，再到云控制台确认所需指标与告警。状态不一致或无法确认时，保留现场和标记，参考[厂商维护说明](beginner-guide.md#云监控预检)排查。
+3. 管理员确认故障已排除、实际状态符合预期后，手动将该次 `pending` 标记移至受保护的归档位置，保留原备份与日志。重新运行 `vp doctor`，确认没有未处理的维护提示后再继续初始化。
 
 ## 6. 工具箱升级后如何回退
 

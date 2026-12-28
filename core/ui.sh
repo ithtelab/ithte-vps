@@ -2370,4 +2370,16 @@ if declare -F tool_run_tty >/dev/null 2>&1; then
   }
 fi
 
-ui_plan_preview() { detect_collect; _exec_print_plan; ui_dim "  只读预览，未执行系统修改。"; }
+ui_plan_preview() {
+  detect_collect
+  if declare -F vp_cloud_preview >/dev/null; then vp_cloud_preview collected || return 1; fi
+  _exec_print_plan
+  ui_dim "  只读预览，未执行系统修改。"
+}
+
+vp_init_menu() {
+  local rc=0
+  run_oneclick || rc=$?
+  if [[ $rc != 2 ]]; then ui_pause; fi
+  return 0
+}

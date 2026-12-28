@@ -156,6 +156,22 @@ touch "$work/offline"
 calls=$(wc -l < "$log")
 pty n 0 rollback
 version 1.10.0
+# 旧版可能无法识别插件维护中的恢复标记。回退或卸载不能让这类记录失去保护。
+cloud_state="$state/cloud-backups/example"
+mkdir -p "$cloud_state"
+printf 'pending\n' > "$cloud_state/pending"
+for action in rollback uninstall; do
+  pty y 1 "$action"
+  has '插件维护待核对'
+  version 1.10.0
+  [[ -f $cloud_state/pending && $(readlink "$lib/previous") == versions/1.9.0 ]] || fail '恢复标记或回退目标被改动'
+done
+mv "$cloud_state/pending" "$cloud_state/verified"
+ln -s "$cloud_state/verified" "$cloud_state/pending"
+pty y 1 rollback
+has '插件维护待核对'
+version 1.10.0
+rm "$cloud_state/pending"
 # 当前版本损坏时仍可退回健康版本，但不能承诺能再次切回损坏版本。
 cp "$lib/versions/1.10.0/README.md" "$work/clean-doc"
 echo damaged >> "$lib/versions/1.10.0/README.md"

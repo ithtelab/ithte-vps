@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.1.0 · iThte VPS
+
+- 首页 `1 新机初始化` 和 `vp check` 先显示云厂商和本机性能插件。按回车保留现状，再查看原来的九步方案。
+- 新增只读命令 `vp cloud`。`vp check --plan` 同时显示预检和九步建议。厂商识别使用本机 DMI 与 cloud-init 记录，证据冲突时提示无法确认。
+- 识别阿里云 CloudMonitor、腾讯云 BaradAgent、华为云 CES 和 DigitalOcean do-agent。提供厂商维护说明和本机复查。
+- 通过文件指纹、服务和进程核对的标准阿里云 CloudMonitor 可在安装版中单项确认卸载。执行前独立备份，失败时尝试恢复并复核。`vp doctor` 提示待核对的维护任务。
+
 ## 1.0.0 · iThte VPS
 
 - 新增独立安装入口，默认安装到 `/usr/local/lib/ithte-vps`。在任意目录输入 `vp` 打开中文菜单。

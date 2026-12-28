@@ -5,20 +5,23 @@
 # 未提供独立签名，无法防范仓库或发布账号失陷。
 # 最外层命令组完整解析后才执行，避免下载不完整时提前修改机器。
 {
-VPSDAZI_RELEASE_VERSION="1.0.0"
-VPSDAZI_PIN_COMMIT="c52c9e720c2cbc45525d76f3e2149e98e3aa76e3"
+VPSDAZI_RELEASE_VERSION="1.1.0"
+VPSDAZI_PIN_COMMIT="UNPUBLISHED"
 MANIFEST_TEXT=$(/bin/cat <<'__VPSDAZI_MANIFEST_EOF__'
 __MANIFEST_BEGIN__
 LICENSE 2fb99e49d877c23706f49c270297f9e3429089c61b93043ef4f4a9cd0cfc7cf7
-README.md 699a9b607a41330c4c6996c4ad0efb90fadd55b01e0fce73ff208005799a349b
+README.md 72d5f95d79f8d00f67e40df75a8b51599a60d54848d9ddef94930b479fd02c87
 bin/vp 9a3705c2285d342c839a55856baa65484c8db4cf22368bc5a89b8b4b6e1b6829
-bin/vpsdazi 5c0e1580b4891bda5cbc4b19c40b660e5a58bdc03f562f180a4e6cc1d5704c64
+bin/vpsdazi 3b8868d7b9c14131d7c6d8fd00bad8198456e48611960bb85119c932685dde78
+catalog/cloudmonitor.tsv e1180dfa81c68535f2805f5a7aee9a9e640c0a9b04539cfc7c72e87136988712
 catalog/locks.tsv 56c301931f0c0bd9df3901b9bff0464ff4f9d8e93ca8bf5e6e81f556eb2ee863
 catalog/tools.tsv be00478865a726fc208dd2a64649321aee0c9d46a4b448d102205e9625ec6e91
+core/cloud-maintenance.sh 7d738d6b7fc85c9d9f76850686d7e2606ab928dbc2f8f421a08ea2d427899ed8
+core/cloud.sh 70a3fdbf969e997ce5950453d4697cb2ce765ca7eb422bead03a89943046aec9
 core/commands.sh e1f936f06ac552eb4009fe0b7a3e7a17995ec7b1362d986880240a2e90df2751
-core/detect.sh 4bb2608daee046a997c371d1ca7a4919ca8128280540f8935e158f7797b2859a
+core/detect.sh 464ac85e64dd8e2f5b80f4b040aa7c9f5f24f0204d2d4ab69555f2df2c044310
 core/diagnostics.sh 2ddcd4412a77b89943093259a57585c0f8f292bcce37b94c07a3740110a0a70b
-core/exec.sh a4a2d14f78fe6549faa98b269cf56793ae3d4d115b8b36e28115eee241ba1cae
+core/exec.sh 1e534d48e6adbe4b0550a314185ee355e4088a1b96a22b5d0a7cfcd44adae98b
 core/release.sh 6419970fc884cf5a8513c6634010034ac7c15284716d7c1d6af168957b4c76dc
 core/rules.sh b8e45b1b0efe576cdc7b0c66bb349214b5a3fc87d0b4d99b74cfb89025b8f911
 core/state.sh bc409a91858be5a0d36f7722601f67df6d90f0a3e043b57a6bb6417040cd1f8a
@@ -28,24 +31,25 @@ core/tools-docker-cli.sh 84da9dcd8ab7a15b5c7f4cb782d7889fa9c6d7efb6b3e5b7db0f914
 core/tools-library.sh 41800073bd0b37621658e650abf7a58f2ef3351d090bdf18a2f7856d2f4149d8
 core/tools-runtime.sh 9162c9b0d83d12be9258349c4c51ea873dbdfd6be53786a746db7c98b452e1fe
 core/tools-terminal.sh 73e056fc631edf95acd07d8b6c40bfea6936a4d261628279492080434f48e40d
-core/ui.sh c59b217266a1f74c12d2ebd8f8c4be5f9132209edce060fe311872bbb478df90
-core/vp.sh 06752c035d3645faabd308129455905de77fe7d8f209ce4c54af269377af8947
-docs/ONECLICK_DESIGN.md 14bc6fc5fe77f6cedbfea2ca2cf47ee51d892b6c4c06044cf9a55620315dbcbb
+core/ui.sh 6b1f18911cd98cd637402a3be812df4fa307fcd878fdf5778c29cca733871247
+core/vp.sh 58263d4843560c9abc7f3ee4a769ddb5797da8aa6d6dd879c3ad429560059072
+docs/ONECLICK_DESIGN.md 04c865a94cfd73fb9383b8fe6f4d5eb2e972012f2f2d8aeba87beb3799df8874
 docs/TEST_MATRIX.md 7fafdd1900298079ea8529f60950912a9175cd5af398dd1339c063408b383230
-docs/V6_HANDOFF.md 9aa57a1718dadf0cfc98746b8fb66e0d27f9504ddbe1032a263387e25fc1bf51
-docs/beginner-guide.md 7de95e29b6f4cad267fc9e8190e9a91c547ab0ad443d3271de1ee9b2e11a2af1
+docs/V6_HANDOFF.md d0b1f9062ea641f16511318660a6054439fefb7f629b8d929dd484aae7d176ea
+docs/beginner-guide.md a3c6c24a0701f33a2429ea654b6ff427cea36d6a083481cc7c6c207b314d8207
 docs/history/audit-v201.md e245237a8ebeb8de9bf7b578789a37fcc101436834c4e85ef420cd8bafb21a86
 docs/history/handoff.md 5907fd3c971ed54b218b67bd0f46b25c38854d682d8a098b416279e0e69d4ef3
 docs/history/roadmap.md 487b9570c122c683504dc189c2ad4e8a399b33c07ed9e8d7f8deb8b3ccd9d99f
 docs/history/security-model.md 94ce544c338a0e1cd36264e25de0f38c86b1d5824884c6b10a7d0c458427090f
 docs/history/tool-selection.md ba389e07fa4e9d371567fbfee31946a22fa8fe45e74e89283d2bf7711de62c97
 docs/history/tool-source-audit.md 588612548bf27079a19a6920c7c3895da66ef716edb89ea330fe4ffaf17687fb
-docs/recovery-guide.md e637c02ebe80612a86e95f6e7641f307feb4cf8ff41e7fbe7337f3ef0640d6c5
-scripts/build-installer.sh 646a45175684527a4ccbbdb42da4ea8ebd8a0caf48bcff94a15dfded9085059b
+docs/recovery-guide.md 1b9215187e5ddfc28ff16cc29f98d0e8d64c47b8797846af069f9b11b4bd5ced
+scripts/build-installer.sh 21b6eda00f4cba5d9114e52f2187d8617333e92b638d47eb0a6016803cad475d
 scripts/check-release.sh ac2fc88ad3dccf90104635bddd6f430f39af1fd1ef9c3f0f2c3b8923c008121d
 scripts/check-upstreams.sh b13970c6fccf14047578db768bf236ce621e60dff6694e5f1e2b4ae4976ed114
+scripts/cloud-state.sh 2878535723b12bab449346905d8b1011775ffae7edf69d498c9504b1966408a5
 scripts/gen-manifest.sh 8d5247099a2da4f667f8f569e75d32c7b8bdcbe332b21ae763488d463a5b7641
-scripts/install-engine.sh b1654b34b0a5ed47a917a27e1607b469f17428359ca612befc308d5e683fa1b3
+scripts/install-engine.sh e165a5f2642ef7685eb78428d6daa1bb2824eed2aa9cf81883d9916d53be9b0c
 scripts/test-safety-net.sh 91906cf2cdb7a82e84c1bad13e4d3b97d3b3293cd9358b3449951f13f16041d0
 __MANIFEST_END__
 __VPSDAZI_MANIFEST_EOF__
@@ -479,8 +483,24 @@ check_layout() {
   fi
 }
 
+#!/usr/bin/env bash
+# 预检、程序自检和安装器共用的只读判断。构建安装器时直接嵌入此函数。
+# 独立于 SSH / 防火墙任务。上次中断、不可读目录和异常链接一律先核对。
+vp_cloud_needs_review() {
+  local state=$1 dir found
+  dir="$state/cloud-backups"
+  [[ ! -L $state && ! -L $dir ]] || return 0
+  [[ -e $dir ]] || return 1
+  [[ -d $dir && -r $dir && -x $dir ]] || return 0
+  found=$(find "$dir" -mindepth 1 -maxdepth 2 \( -type l -o -name pending \) -print -quit 2>/dev/null) || return 0
+  [[ -n $found ]]
+}
+
 guard_pending() {
   local marker
+  if vp_cloud_needs_review "$STATE_DIR"; then
+    die '插件维护待核对，请先运行 vp doctor。核实前不切换或卸载程序，版本回退无法恢复插件。'
+  fi
   if [[ -e $STATE_DIR/.mutation.lock.d || -L $STATE_DIR/.mutation.lock.d ]]; then
     die '系统修改锁存在，可能正在执行其他操作，拒绝切换或卸载。'
   fi

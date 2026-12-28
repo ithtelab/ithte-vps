@@ -73,7 +73,15 @@ __VPSDAZI_MANIFEST_EOF__
 ) || exit 1
 
 END
-    cat scripts/install-engine.sh
+    # 离线管理加载相邻模块。一行安装必须自包含，不能从运行目录读取代码。
+    local line
+    while IFS= read -r line || [[ -n $line ]]; do
+      case "$line" in
+        '# shellcheck source=scripts/cloud-state.sh') continue ;;
+        *' # embed-cloud-state') cat scripts/cloud-state.sh ;;
+        *) printf '%s\n' "$line" ;;
+      esac
+    done < scripts/install-engine.sh
     printf '\n}\n'
   } > "$output/install.sh"
   bash -n "$output/install.sh"

@@ -12499,7 +12499,11 @@ _exec_print_step_header() { # stable slot [recommendation]
 # _exec_choose n 建议 安全选项序号 选项1 选项2 [选项3...]
 _exec_choose() {
   local n="$1" rec="$2" safe="$3"; shift 3
-  _exec_print_step_header "$n" "$rec"
+  case $n in
+    cloud) _vp_cloud_summary ;;
+    cloud-next) ;;
+    *) _exec_print_step_header "$n" "$rec" ;;
+  esac
   echo ''
   local i=1 opt ans
   for opt in "$@"; do
@@ -12507,10 +12511,20 @@ _exec_choose() {
     else _exec_print_option "$i" "$opt"; fi
     i=$((i + 1))
   done
+  if [[ $n == cloud || $n == cloud-next ]]; then _exec_print_option 0 '返回，不进入九步方案'; fi
   while true; do
-    if declare -F ui_prompt >/dev/null; then ui_prompt "  请选择 [1-$#]（回车默认 1，d 查看详情）："; else printf '  请选择 [1-%s]（回车默认 1，d 查看详情）：' "$#"; fi
+    if [[ $n == cloud || $n == cloud-next ]]; then
+      _exec_prompt '  请选择（回车选 1，d 详情）：'
+    elif declare -F ui_prompt >/dev/null; then ui_prompt "  请选择 [1-$#]（回车默认 1，d 查看详情）："
+    else printf '  请选择 [1-%s]（回车默认 1，d 查看详情）：' "$#"; fi
     if ! _exec_is_tty || ! _exec_read_line; then _EXEC_CHOICE="$safe"; echo "（已取消，按跳过/保持现状处理）"; return 0; fi
     ans="$_EXEC_READ_ANS"
+    if [[ $n == cloud || $n == cloud-next ]]; then
+      case $ans in
+        0|00|n|N) _EXEC_CHOICE=0; return 0 ;;
+        d|D) _vp_cloud_details; continue ;;
+      esac
+    fi
     case "$ans" in
       '') _EXEC_CHOICE=1; return 0 ;;
       d|D) _exec_print_labeled '检测详情' "$(_exec_step_evidence "$n")"; _exec_print_labeled '作用' "$(_exec_step_purpose "$n")"
@@ -14057,8 +14071,15 @@ _run_oneclick_locked() {
 }
 
 run_oneclick() {
+  # 先做只读云预检，取消时不取写锁，不迁移或清理历史进度。
+  if declare -F vp_cloud_preflight >/dev/null; then vp_cloud_preflight || return $?; fi
   if declare -F state_mutation_lock >/dev/null 2>&1; then
     state_mutation_lock || return 1
+    if declare -F _vp_cloud_unresolved >/dev/null && _vp_cloud_unresolved; then
+      state_mutation_unlock
+      _exec_print_notice '插件维护有待核对的恢复任务。请运行 vp doctor，暂不进入初始化。' 2
+      return 1
+    fi
     _run_oneclick_locked
     local rc=$?
     state_mutation_unlock

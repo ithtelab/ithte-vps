@@ -426,8 +426,14 @@ check_layout() {
   fi
 }
 
+# shellcheck source=scripts/cloud-state.sh
+. "${BASH_SOURCE[0]%/*}/cloud-state.sh" # embed-cloud-state
+
 guard_pending() {
   local marker
+  if vp_cloud_needs_review "$STATE_DIR"; then
+    die '插件维护待核对，请先运行 vp doctor。核实前不切换或卸载程序，版本回退无法恢复插件。'
+  fi
   if [[ -e $STATE_DIR/.mutation.lock.d || -L $STATE_DIR/.mutation.lock.d ]]; then
     die '系统修改锁存在，可能正在执行其他操作，拒绝切换或卸载。'
   fi

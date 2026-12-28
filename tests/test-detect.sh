@@ -32,7 +32,7 @@ cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
 # 等被探测的服务命令一律不在名单里，只能由场景假命令提供，删掉假命令即真不存在。
 REALBIN=$(mktemp -d)
 for _cmd in awk basename cat chmod cut df dirname grep head ln mkdir mktemp \
-            paste readlink rm sed sort tail tr uname wc; do
+            paste python3 readlink rm sed sort tail timeout tr uname wc; do
   _src=$(command -v "$_cmd" 2>/dev/null) && ln -s "$_src" "$REALBIN/$_cmd"
 done
 unset _cmd _src
@@ -799,6 +799,121 @@ printf 'Standard PC\n' > "$SYSROOT/sys/class/dmi/id/product_name"
 assert_eq "云厂商 无特征 unknown 不猜" "unknown" "$(detect_cloud_provider)"
 detect_collect
 assert_eq "云厂商 collect 写入 D_CLOUD_PROVIDER" "unknown" "$D_CLOUD_PROVIDER"
+# 安装候选列表、错误日志及通用虚拟化特征都不是厂商证据。
+dmi_dir="$SYSROOT/sys/class/dmi/id"
+ci_dir="$SYSROOT/run/cloud-init"
+mkdir -p "$SYSROOT/etc/cloud" "$SYSROOT/var/lib/cloud/data"
+printf 'datasource_list: [ AliYun, TencentCloud, Oracle, Azure ]\n' > "$SYSROOT/etc/cloud/cloud.cfg"
+printf 'datasource_list: [ Oracle, GCE, Azure ]\n# lightsail\n' > "$ci_dir/cloud.cfg"
+printf '{"v1":{"datasource":"DataSourceEc2","errors":["Azure","Tencent"]}}\n' > "$ci_dir/result.json"
+printf '{"v1":{"datasource":"DataSourceAliYun"}}\n' > "$SYSROOT/var/lib/cloud/data/status.json"
+assert_eq "云厂商 忽略候选列表、旧状态及通用 EC2" unknown "$(detect_cloud_provider)"
+rm -f "$SYSROOT/etc/cloud/cloud.cfg" "$ci_dir/cloud.cfg" "$ci_dir/result.json" "$SYSROOT/var/lib/cloud/data/status.json"
+printf 'Oracle Corporation\n' > "$dmi_dir/sys_vendor"
+printf 'VirtualBox\n' > "$dmi_dir/product_name"
+assert_eq "云厂商 VirtualBox 不是甲骨文云" unknown "$(detect_cloud_provider)"
+printf 'Microsoft Corporation\n' > "$dmi_dir/sys_vendor"
+printf 'Virtual Machine\n' > "$dmi_dir/product_name"
+assert_eq "云厂商 普通 Hyper-V 不猜 Azure" unknown "$(detect_cloud_provider)"
+printf '7783-7084-3265-9085-8269-3286-77\n' > "$dmi_dir/chassis_asset_tag"
+assert_eq "云厂商 Azure 专用标识" azure "$(detect_cloud_provider)"
+printf 'HUAWEICLOUD\n' > "$dmi_dir/chassis_asset_tag"
+printf 'openstack\n' > "$ci_dir/cloud-id"
+assert_eq "云厂商 华为云资产标记与通用 OpenStack" huawei "$(detect_cloud_provider)"
+assert_eq "云厂商 华为云中文名" 华为云 "$(detect_cloud_provider_zh huawei)"
+printf 'OracleCloud.com\n' > "$dmi_dir/chassis_asset_tag"
+assert_eq "云厂商 OCI 资产标记" oracle "$(detect_cloud_provider)"
+rm -f "$dmi_dir/chassis_asset_tag"
+printf 'Huawei Technologies Co., Ltd.\n' > "$dmi_dir/sys_vendor"
+printf 'Standard PC\n' > "$dmi_dir/product_name"
+assert_eq "云厂商 普通设备厂商和 OpenStack 不猜华为云" unknown "$(detect_cloud_provider)"
+printf 'Tencent Cloud CVM\n' > "$dmi_dir/product_name"
+detect_cloud_provider >/dev/null
+assert_eq "云厂商 腾讯定制镜像的产品名" tencent "$D_CLOUD_PROVIDER"
+assert_contains "云厂商 显示硬件依据" "${D_CLOUD_EVIDENCE:-}" DMI
+printf 'Alibaba Cloud\n' > "$dmi_dir/sys_vendor"
+detect_cloud_provider >/dev/null
+assert_eq "云厂商 DMI 内部冲突" unknown "$D_CLOUD_PROVIDER"
+assert_contains "云厂商 硬件冲突有说明" "${D_CLOUD_EVIDENCE:-}" 冲突
+printf 'Google Compute Engine\n' > "$dmi_dir/product_name"
+printf 'Google\n' > "$dmi_dir/sys_vendor"
+printf 'gce\n' > "$ci_dir/cloud-id"
+detect_cloud_provider >/dev/null
+assert_eq "云厂商 两项指向 GCP" gcp "$D_CLOUD_PROVIDER"
+assert_contains "云厂商 显示一致依据" "${D_CLOUD_EVIDENCE:-}" 一致
+printf 'tencentcloud\n' > "$ci_dir/cloud-id"
+detect_cloud_provider >/dev/null
+assert_eq "云厂商 DMI 与 cloud-init 冲突" unknown "$D_CLOUD_PROVIDER"
+assert_contains "云厂商 跨来源冲突有说明" "${D_CLOUD_EVIDENCE:-}" 冲突
+rm -f "$dmi_dir/product_name" "$dmi_dir/sys_vendor"
+for ci_pair in aliyun:aliyun tencentcloud:tencent volcstack:volcengine oracle:oracle \
+               azure-china:azure aws-china:aws aws-gov:aws digitalocean:digitalocean \
+               vultr:vultr hetzner:hetzner ec2:unknown nocloud:unknown; do
+  printf '%s\n' "${ci_pair%:*}" > "$ci_dir/cloud-id"
+  assert_eq "云厂商 cloud-id ${ci_pair%:*}" "${ci_pair#*:}" "$(detect_cloud_provider)"
+done
+printf 'aliyun\ntencentcloud\n' > "$ci_dir/cloud-id"
+assert_eq "云厂商 多行标识不采信" unknown "$(detect_cloud_provider)"
+printf 'aliyun\000\n' > "$ci_dir/cloud-id"
+assert_eq "云厂商 带 NUL 的标识不采信" unknown "$(detect_cloud_provider)"
+printf 'aliyun\033[31msecret\n' > "$ci_dir/cloud-id"
+detect_cloud_provider >/dev/null
+assert_eq "云厂商 拒绝拼接值" unknown "$D_CLOUD_PROVIDER"
+assert_not_contains "云厂商 不回显来源原文" "${D_CLOUD_EVIDENCE:-}" secret
+assert_not_contains "云厂商 不沿用上轮冲突" "${D_CLOUD_EVIDENCE:-}" 冲突
+rm -f "$ci_dir/cloud-id"
+printf 'aliyun\n' > "$ci_dir/cloud-id-aliyun"
+ln -s /run/cloud-init/cloud-id-aliyun "$ci_dir/cloud-id"
+assert_eq "云厂商 绝对链接限定在 SYSROOT" aliyun "$(detect_cloud_provider)"
+rm -f "$ci_dir/cloud-id"
+ln -s cloud-id-aliyun "$ci_dir/cloud-id"
+assert_eq "云厂商 cloud-id 同目录相对链接" aliyun "$(detect_cloud_provider)"
+printf 'aws\n' > "$ci_dir/cloud-id-aliyun"
+assert_eq "云厂商 cloud-id 名称与内容不符" unknown "$(detect_cloud_provider)"
+rm -f "$ci_dir/cloud-id"
+printf 'aws\n' > "$TMP/cloud-id-aws"
+ln -s "$TMP/cloud-id-aws" "$ci_dir/cloud-id"
+assert_eq "云厂商 跳出 SYSROOT 的链接不读" unknown "$(detect_cloud_provider)"
+rm -f "$ci_dir/cloud-id"
+if command -v python3 >/dev/null && command -v timeout >/dev/null; then
+  printf '%s\n' '{"v1":{"cloud_name":"tencentcloud"},"ds":{"vendor":"aliyun"}}' > "$ci_dir/instance-data.json"
+  assert_eq "云厂商 旧版本读取 v1.cloud_name" tencent "$(detect_cloud_provider)"
+  printf '%s\n' '{"v1":{"cloud_id":"volcstack"}}' > "$ci_dir/instance-data.json"
+  assert_eq "云厂商 只读当前启动 v1.cloud_id" volcengine "$(detect_cloud_provider)"
+  printf '%s\n' '{"v1":{"cloud_id":"aliyun","cloud_name":"tencentcloud"}}' > "$ci_dir/instance-data.json"
+  detect_cloud_provider >/dev/null
+  assert_eq "云厂商 不一致的 JSON 标识拒绝推断" unknown "$D_CLOUD_PROVIDER"
+  assert_contains "云厂商 JSON 冲突有说明" "${D_CLOUD_EVIDENCE:-}" 冲突
+  printf '%s\n' '{"v1":{"cloud_id":"aliyun","cloud_id":"tencentcloud"}}' > "$ci_dir/instance-data.json"
+  assert_eq "云厂商 歧义 JSON 重复键不推断" unknown "$(detect_cloud_provider)"
+  printf '%s\n' '{"v1":{"cloud_id":"aliyun"}' > "$ci_dir/instance-data.json"
+  assert_eq "云厂商 截断 JSON 不推断" unknown "$(detect_cloud_provider)"
+  printf '{"v1":{"cloud_id":"aliyun"}}%1048576s' '' > "$ci_dir/instance-data.json"
+  assert_eq "云厂商 超长 JSON 不推断" unknown "$(detect_cloud_provider)"
+  rm -f "$ci_dir/instance-data.json"
+  printf '%s\n' '{"v1":{"cloud_id":"aliyun"}}' > "$TMP/off-root.json"
+  ln -s "$TMP/off-root.json" "$ci_dir/instance-data.json"
+  assert_eq "云厂商 不读外部 JSON 链接" unknown "$(detect_cloud_provider)"
+  rm -f "$ci_dir/instance-data.json"
+fi
+printf '%s\n' '{"v1":{"cloud_id":"aliyun"}}' > "$ci_dir/instance-data-sensitive.json"
+assert_eq "云厂商 不读敏感记录" unknown "$(detect_cloud_provider)"
+mkdir -p "$TMP/off-root"
+printf 'aliyun\n' > "$TMP/off-root/sys_vendor"
+ln -s "$TMP/off-root/sys_vendor" "$dmi_dir/sys_vendor"
+assert_eq "云厂商 不读外部设备链接" unknown "$(detect_cloud_provider)"
+rm -f "$dmi_dir/sys_vendor"
+printf 'Tencent Cloud\n' > "$dmi_dir/sys_vendor"
+printf '#!/bin/sh\necho docker\n' > "$FAKEBIN/systemd-detect-virt"
+detect_virtualization
+assert_eq "独立虚拟化检测识别容器" docker "$D_VIRT"
+assert_eq "云厂商 容器不使用宿主 DMI" unknown "$(detect_cloud_provider)"
+rm -f "$FAKEBIN/systemd-detect-virt"
+detect_virtualization
+assert_eq "缺少虚拟化命令时不复用旧状态" unknown "$D_VIRT"
+guide=$(detect_cloud_security_group_guide huawei 2718)
+assert_contains "云厂商 新增平台指引保留端口" "$guide" 2718
+assert_not_contains "云厂商 新增平台指引不误称未知" "$guide" 没认出
 guide=$(detect_cloud_security_group_guide aliyun 2718)
 assert_contains "安全组指引 阿里云路径" "$guide" "云服务器 ECS"
 assert_contains "安全组指引 写清端口" "$guide" "2718"
@@ -817,6 +932,13 @@ if detect_cloud_web_ssh_warning aliyun 2718 >/dev/null; then bad "非 Lightsail 
 mkdir -p "$TMP/fixture-cloud"; printf 'tencent\n' > "$TMP/fixture-cloud/cloud_provider"
 export VPSDAZI_FIXTURE_DIR="$TMP/fixture-cloud"; detect_collect
 assert_eq "fixture cloud_provider" "tencent" "$D_CLOUD_PROVIDER"
+printf 'huawei\n' > "$TMP/fixture-cloud/cloud_provider"
+detect_collect
+assert_eq "fixture 新厂商" huawei "$D_CLOUD_PROVIDER"
+assert_eq "fixture 单独调用也尊重样本" huawei "$(detect_cloud_provider)"
+printf 'not-a-provider\n' > "$TMP/fixture-cloud/cloud_provider"
+detect_collect
+assert_eq "fixture 未登记厂商" unknown "$D_CLOUD_PROVIDER"
 unset VPSDAZI_FIXTURE_DIR
 
 # ---------- 5.2.0 SSH 最终生效配置 ----------

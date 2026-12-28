@@ -250,7 +250,7 @@ _vp_main_menu() {
       case "$input" in
         '') continue ;;
         0|00) return 0 ;;
-        1|01) run_oneclick; ui_pause ;;
+        1|01) vp_init_menu ;;
         2|02) menu_toolbox ;;
         3|03) vpscmd_menu ;;
         4|04) menu_toolbox_cat 12 '返回首页' ;;
@@ -281,7 +281,8 @@ vp_main() {
   vp toolbox search 带宽    查找工具
   vp toolbox detail tmux    查看工具说明
   vp run tmux               启动工具，缺少依赖时先确认
-  vp check --plan           查看初始化方案
+  vp cloud                  只读识别云厂商和性能监控插件
+  vp check --plan           查看云监控预检和初始化方案
   vp check                  逐步执行新机初始化
   vp commands               日常运维
   vp status                 查看主机状态
@@ -297,7 +298,7 @@ EOF
     toolbox)
       if [[ $# == 1 && -t 0 && -t 1 && $EUID == 0 ]]; then menu_toolbox
       else main "$@"; fi ;;
-    check|commands|run|doctor|history|status|wizard|diagnose|ports|report) main "$@" ;;
+    cloud|check|commands|run|doctor|history|status|wizard|diagnose|ports|report) main "$@" ;;
     *) echo '未识别的命令。运行 vp --help 查看用法。' >&2; return 2 ;;
   esac
 }

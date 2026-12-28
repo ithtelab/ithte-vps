@@ -33,7 +33,7 @@
 #   只认三者全匹配的 Accepted 记录，取最后一条；时间窗口由调用方
 #   用 journalctl --since 限定，证据不足一律 unknown 不猜。
 # - D_CLOUD_PROVIDER 为云厂商 token 或 unknown（只读 DMI/本地元数据，
-#   不联网查元数据服务）；指引文案见 detect_cloud_security_group_guide。
+#   不联网查元数据服务）。D_CLOUD_EVIDENCE 是固定的依据说明，不含设备原文。
 # - D_ROOT_FS 为根文件系统类型（如 ext4/btrfs）或 unknown；
 #   D_FSTAB_SWAP 为 yes/no/unknown，表示 fstab 是否已有重启会自动
 #   启用的 Swap 行（类型 swap 且选项无 noauto；只有 noauto 行算 no）。
@@ -342,7 +342,7 @@ detect_collect() {
   D_LISTENERS="unknown"; D_LISTENERS_TCP="unknown"; D_LISTENER_DETAIL="unknown"; D_UNKNOWN_LISTENERS="unknown"
   D_CONFIG_SOURCE="unknown"; D_PROTECT_MODE="unknown"; D_PROTECT_REASONS="unknown-evidence"
   D_CLOUD_INIT="unknown"; D_CLOUD_INIT_RUNNING="unknown"
-  D_CLOUD_PROVIDER="unknown"; D_SSH_INCLUDE_STATE="unknown"
+  D_CLOUD_PROVIDER="unknown"; D_CLOUD_EVIDENCE="本机证据不足"; D_SSH_INCLUDE_STATE="unknown"
   D_APT_BUSY="unknown"; D_PKG_MISSING="unknown"; D_FAIL2BAN="unknown"
   D_JOURNAL_MB="unknown"; D_JOURNAL_LIMIT="unknown"; D_LOAD="unknown"
   D_NAT_STATE="unknown"; D_ROOT_FS="unknown"; D_FSTAB_SWAP="unknown"
@@ -426,7 +426,7 @@ detect_from_fixture() {
   detect_fixture_assign D_CONFIG_SOURCE config_source || true
   detect_fixture_assign D_CLOUD_INIT cloud_init || true
   detect_fixture_assign D_CLOUD_INIT_RUNNING cloud_init_running || true
-  detect_fixture_assign D_CLOUD_PROVIDER cloud_provider || true
+  detect_cloud_provider >/dev/null
   detect_fixture_assign D_APT_BUSY apt_busy || true
   detect_fixture_assign D_PKG_MISSING pkg_missing || true
   detect_fixture_assign D_FAIL2BAN fail2ban || true
@@ -497,7 +497,6 @@ detect_fixture_derive() {
   fi
   case "$D_NAT_STATE" in none|present|unknown) ;; *) D_NAT_STATE="unknown" ;; esac
   case "$D_FSTAB_SWAP" in yes|no|unknown) ;; *) D_FSTAB_SWAP="unknown" ;; esac
-  case "$D_CLOUD_PROVIDER" in aws|aws-lightsail|aliyun|tencent|oracle|gcp|azure|digitalocean|vultr|hetzner|unknown) ;; *) D_CLOUD_PROVIDER="unknown" ;; esac
 }
 
 detect_protect_mode() {
@@ -633,6 +632,13 @@ detect_gai() {
     fi
   fi
 }
+detect_virtualization() {
+  D_VIRT="unknown"
+  if command -v systemd-detect-virt >/dev/null 2>&1; then
+    D_VIRT=$(ro systemd-detect-virt); [ -n "$D_VIRT" ] || D_VIRT="unknown"
+  fi
+}
+
 detect_basic() {
   local v p _hp
   p=$(detect_sys_path /etc/os-release)
@@ -649,9 +655,7 @@ detect_basic() {
   fi
   D_ARCH=$(ro uname -m); [ -n "$D_ARCH" ] || D_ARCH="unknown"
   D_KERNEL=$(ro uname -r); [ -n "$D_KERNEL" ] || D_KERNEL="unknown"
-  if command -v systemd-detect-virt >/dev/null 2>&1; then
-    D_VIRT=$(ro systemd-detect-virt); [ -n "$D_VIRT" ] || D_VIRT="unknown"
-  fi
+  detect_virtualization
   D_CPU=$(ro nproc); [ -n "$D_CPU" ] || D_CPU="unknown"
   p=$(detect_sys_path /proc/meminfo)
   if [ -r "$p" ]; then
@@ -1662,45 +1666,133 @@ detect_support_level() {
 }
 
 # ---------- 云厂商识别与安全组指引（5.2.0）----------
-# 只读本机 DMI 与 cloud-init 本地元数据文件，不联网、不查元数据服务
-# （169.254.169.254 在非云机器上可能等到超时，拖首页且无必要）。
-# 证据不足一律 unknown，绝不凭主机名/网段猜厂商。
-# D_CLOUD_PROVIDER 取值：aws/aws-lightsail/aliyun/tencent/oracle/gcp/
-# azure/digitalocean/vultr/hetzner/unknown。
-# Lightsail 与 EC2 的 DMI 相同（都是 Amazon EC2），只有本地元数据
-# 明确写 lightsail 时才报 aws-lightsail；只认出 Amazon 时报 aws，
-# 网页 SSH 风险文案对 aws 也会提醒先核对是不是 Lightsail。
-detect_cloud_provider() {
-  D_CLOUD_PROVIDER="unknown"
-  local _txt="" _f _v
-  for _f in /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name \
-            /sys/class/dmi/id/bios_vendor /sys/class/dmi/id/board_vendor \
-            /sys/class/dmi/id/chassis_asset_tag /sys/hypervisor/uuid; do
-    _v=$(head -n1 "$(detect_sys_path "$_f")" 2>/dev/null | tr -d '\r')
-    [ -n "$_v" ] && _txt="$_txt $_v"
+# 仅读本次启动的本地标识。主机名、软件名、候选数据源列表和历史状态不代表当前厂商。
+# 每个标识必须是短单行。遇到 NUL、超长、空值或控制字符不采用，不原样显示。
+_detect_cloud_line() {
+  local LC_ALL=C value=''
+  [[ -f $1 && ! -L $1 && -r $1 ]] || return 1
+  if IFS= read -r -d '' -n 128 value 2>/dev/null < "$1"; then return 1; fi
+  value=${value%$'\n'}
+  value=${value%$'\r'}
+  [[ -n $value && $value != *[[:cntrl:]]* ]] || return 1
+  printf '%s' "$value"
+}
+
+_detect_cloud_ids() { # 已核对的 /run/cloud-init 目录
+  local file="$1/cloud-id" link base='' id
+  if [[ -L $file ]]; then
+    # cloud-init 通常把 cloud-id 链到同目录 cloud-id-<名称>。按受控目录重建路径，
+    # 避免测试根中的绝对链接落到宿主机。目标必须是普通文件且名称与内容一致。
+    link=$(readlink -- "$file" 2>/dev/null) || return 1
+    base=${link##*/}
+    [[ $base =~ ^cloud-id-[a-zA-Z0-9_-]+$ &&
+       ( $link == "$base" || $link == "/run/cloud-init/$base" || $link == "$1/$base" ) ]] || return 1
+    file="$1/$base"
+  fi
+  if [[ -n $base || -e $file ]]; then
+    id=$(_detect_cloud_line "$file") || return 1
+    [[ -z $base || $base == "cloud-id-$id" ]] || return 1
+    printf '%s\n' "$id"
+    return 0
+  fi
+
+  # 旧版 cloud-init 只写 instance-data.json。只解析 v1 的两个公开字段。
+  # 缺少解释器或限时工具时仅保留其他证据，不安装依赖、不执行 cloud-init。
+  file="$1/instance-data.json"
+  [[ -f $file && -r $file && ! -L $file ]] || return 1
+  command -v python3 >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || return 1
+  timeout -k 1 1 python3 -I -S -B -c '
+import json, sys
+def unique(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate key")
+    return fields
+
+raw = sys.stdin.buffer.read(1048577)
+if len(raw) > 1048576:
+    sys.exit(1)
+v1 = json.loads(raw, object_pairs_hook=unique)["v1"]
+for key in ("cloud_id", "cloud_name"):
+    value = v1.get(key)
+    if isinstance(value, str) and len(value) <= 64 and value.replace("-", "").isalnum():
+        print(value)
+' 2>/dev/null < "$file"
+}
+
+_detect_cloud_local() {
+  local LC_ALL=C dmi real run key value marker candidate hardware=no record=no
+  local -a markers=()
+  dmi=$(detect_sys_path /sys/class/dmi/id)
+  # Linux 的 sysfs 通常把 class/dmi/id 映射到 devices/virtual/dmi/id。
+  if [[ -d $dmi ]] && real=$(readlink -f -- "$dmi" 2>/dev/null) &&
+     [[ $real == "$dmi" || $real == "$(detect_sys_path /sys/devices/virtual/dmi/id)" ]]; then
+    for key in sys_vendor product_name chassis_asset_tag; do
+      if value=$(_detect_cloud_line "$real/$key"); then markers+=("$key:$value"); fi
+    done
+  fi
+  run=$(detect_sys_path /run/cloud-init)
+  if [[ -d $run && $(readlink -f -- "$run" 2>/dev/null) == "$run" ]]; then
+    if value=$(_detect_cloud_ids "$run"); then
+      while IFS= read -r key; do markers+=("id:$key"); done <<< "$value"
+    fi
+    # 保留旧版的 Lightsail 明示标识。Amazon EC2 的 DMI 无法区分 EC2 和 Lightsail。
+    if value=$(_detect_cloud_line "$run/cloud.cfg") && [[ ${value,,} =~ ^datasource:[[:blank:]]+lightsail$ ]]; then
+      markers+=('id:lightsail')
+    fi
+  fi
+
+  for marker in "${markers[@]}"; do
+    # 字段和值必须同时匹配。普通 Hyper-V、VirtualBox、OpenStack 和兼容 EC2 的数据源均不足以判断。
+    case "${marker,,}" in
+      sys_vendor:'alibaba cloud'|product_name:'alibaba cloud ecs'|id:aliyun) candidate=aliyun ;;
+      sys_vendor:'tencent cloud'|product_name:'tencent cloud cvm'|id:tencentcloud) candidate=tencent ;;
+      chassis_asset_tag:huaweicloud|id:huaweicloud) candidate=huawei ;;
+      id:volcstack) candidate=volcengine ;;
+      sys_vendor:'amazon ec2'|id:aws|id:aws-china|id:aws-gov) candidate=aws ;;
+      id:lightsail|id:aws-lightsail) candidate=aws-lightsail ;;
+      sys_vendor:oraclecloud.com|chassis_asset_tag:oraclecloud.com|id:oracle) candidate=oracle ;;
+      product_name:'google compute engine'|id:gce) candidate=gcp ;;
+      chassis_asset_tag:7783-7084-3265-9085-8269-3286-77|id:azure|id:azure-china) candidate=azure ;;
+      sys_vendor:digitalocean|id:digitalocean) candidate=digitalocean ;;
+      sys_vendor:vultr|id:vultr) candidate=vultr ;;
+      sys_vendor:hetzner|id:hetzner) candidate=hetzner ;;
+      *) continue ;;
+    esac
+    if [[ $marker == id:* ]]; then record=yes; else hardware=yes; fi
+    case "$D_CLOUD_PROVIDER:$candidate" in
+      unknown:*|aws:aws-lightsail) D_CLOUD_PROVIDER=$candidate ;;
+      aws-lightsail:aws|"$candidate:$candidate") ;;
+      *)
+        D_CLOUD_PROVIDER=unknown
+        D_CLOUD_EVIDENCE='本地标识冲突'
+        return 0 ;;
+    esac
   done
-  # cloud-init 本地元数据：datasource 名称是厂商特征（如 Ec2/AliYun/
-  # OracleCloud/GCE/Azure）。只读本地文件，不请求元数据服务。
-  for _f in /run/cloud-init/cloud.cfg /etc/cloud/cloud.cfg \
-            /var/lib/cloud/data/status.json /run/cloud-init/result.json; do
-    _v=$(head -c 4096 "$(detect_sys_path "$_f")" 2>/dev/null | tr -d '\r')
-    [ -n "$_v" ] && _txt="$_txt $_v"
-  done
-  local _low
-  _low=$(printf '%s' "$_txt" | tr '[:upper:]' '[:lower:]')
-  case "$_low" in
-    *lightsail*) D_CLOUD_PROVIDER="aws-lightsail" ;;
-    *"alibaba cloud"*|*aliyun*) D_CLOUD_PROVIDER="aliyun" ;;
-    *tencent*) D_CLOUD_PROVIDER="tencent" ;;
-    *oracle*) D_CLOUD_PROVIDER="oracle" ;;
-    *"google compute engine"*|*datasourcegce*) D_CLOUD_PROVIDER="gcp" ;;
-    *"amazon ec2"*|*datasourceec2*) D_CLOUD_PROVIDER="aws" ;;
-    *datasourceazure*|*"microsoft corporation"*"virtual machine"*) D_CLOUD_PROVIDER="azure" ;;
-    *digitalocean*) D_CLOUD_PROVIDER="digitalocean" ;;
-    *vultr*) D_CLOUD_PROVIDER="vultr" ;;
-    *hetzner*) D_CLOUD_PROVIDER="hetzner" ;;
-    *) D_CLOUD_PROVIDER="unknown" ;;
+  case "$hardware:$record" in
+    yes:yes) D_CLOUD_EVIDENCE='DMI 与 cloud-init 一致' ;;
+    yes:no) D_CLOUD_EVIDENCE='硬件标识（DMI）' ;;
+    no:yes) D_CLOUD_EVIDENCE='cloud-init 本地记录' ;;
   esac
+}
+
+detect_cloud_provider() {
+  local fixture
+  D_CLOUD_PROVIDER=unknown
+  D_CLOUD_EVIDENCE='本机证据不足'
+  if [[ ${VPSDAZI_TEST_MODE:-} == 1 && -n ${VPSDAZI_FIXTURE_DIR:-} ]]; then
+    if fixture=$(fixture_get cloud_provider); then
+      case "$fixture" in
+        aws|aws-lightsail|aliyun|tencent|huawei|volcengine|oracle|gcp|azure|digitalocean|vultr|hetzner)
+          D_CLOUD_PROVIDER=$fixture
+          D_CLOUD_EVIDENCE='测试样本' ;;
+      esac
+    fi
+  elif detect_is_container_virt "${D_VIRT:-}"; then
+    D_CLOUD_EVIDENCE='容器环境，忽略宿主标识'
+  elif [[ ${VPSDAZI_TEST_MODE:-} != 1 || ${VPSDAZI_SYSROOT:-} == /*? ]]; then
+    _detect_cloud_local
+  fi
   printf '%s\n' "$D_CLOUD_PROVIDER"
 }
 
@@ -1710,6 +1802,8 @@ detect_cloud_provider_zh() { # [provider]，缺省读 D_CLOUD_PROVIDER
     aws-lightsail) echo "AWS Lightsail" ;;
     aliyun) echo "阿里云" ;;
     tencent) echo "腾讯云" ;;
+    huawei) echo "华为云" ;;
+    volcengine) echo "火山引擎" ;;
     oracle) echo "甲骨文云（Oracle Cloud）" ;;
     gcp) echo "Google Cloud" ;;
     azure) echo "微软 Azure" ;;
@@ -1726,6 +1820,9 @@ detect_cloud_provider_zh() { # [provider]，缺省读 D_CLOUD_PROVIDER
 detect_cloud_security_group_guide() {
   local _p="${1:-${D_CLOUD_PROVIDER:-unknown}}" _port="${2:-新端口}"
   case "$_p" in
+    huawei|volcengine)
+      echo "请在云控制台选中这台实例，核对安全组或防火墙的入站规则。确认你的登录来源可访问 TCP $_port，回到这里按提示输入 y 继续。"
+      ;;
     aws)
       echo "去 AWS 控制台：EC2 → 实例 → 选中这台 → 安全 → 安全组 → 入站规则 → 编辑入站规则，添加一条「自定义 TCP、端口 $_port、来源 0.0.0.0/0」并保存。保存后规则列表里能看到 TCP $_port 就算放行成功，回到这里按提示输入 y 继续。"
       echo "若不在 EC2 列表里、是 Lightsail，去 Lightsail 控制台 Networking → IPv4 防火墙同样添加 TCP $_port。"
