@@ -686,10 +686,14 @@ unset VPSDAZI_FIXTURE_DIR VPSDAZI_STATE_DIR
 # 2.0.0 CLI
 out=$("${BIN[@]}" doctor)
 case "$out" in *"自检（只读）"*"没有改动"*) ok "CLI doctor 只读自检" ;; *) bad "CLI doctor 只读自检" ;; esac
-out=$("${BIN[@]}" rollback 2>&1)
-case "$out" in *"不是安装版"*"没有上一版本可回滚"*) ok "CLI rollback 源码运行说明" ;; *) bad "CLI rollback 源码运行说明（$out）" ;; esac
-out=$(printf '' | "${BIN[@]}" uninstall 2>&1)
-case "$out" in *"不是安装版"*|*"交互终端"*) ok "CLI uninstall 非交互拒绝" ;; *) bad "CLI uninstall 非交互拒绝" ;; esac
+for action in rollback uninstall; do
+  out=$("${BIN[@]}" "$action" </dev/null 2>&1); rc=$?
+  if [[ $rc == 2 && $out == *"当前从源码运行"*"不会卸载或回退其他安装"* ]]; then
+    ok "CLI $action 源码模式拒绝管理其他安装"
+  else
+    bad "CLI $action 源码模式返回异常（$rc，$out）"
+  fi
+done
 out=$("${BIN[@]}" toolbox search 晚上慢)
 case "$out" in *tcpquality*|*netquality*) ok "搜索别名晚上慢命中三网" ;; *) bad "搜索别名晚上慢命中三网" ;; esac
 
@@ -1164,7 +1168,6 @@ out=$(tool_archive_ver_arg restic); [ "$out" = "version" ] && ok "C8 restic版�
 . "$ROOT/core/detect.sh"
 B_TMP=$(mktemp -d)
 export VPSDAZI_TEST_MODE=1 VPSDAZI_STATE_DIR="$B_TMP/state" VPSDAZI_VERSION="5.1.1"
-unset VPSDAZI_NO_UPDATE_CHECK VPSDAZI_UPDATE_FIXTURE_FILE VPSDAZI_UPDATE_FIXTURE_FAIL VPSDAZI_TEST_TODAY
 out=$(tool_first_use_intro)
 case "$out" in *"检测到你是首次运行 VPS搭子"*"直接回车即可选用"*"选择「保持现状」即可"*) ok "首次三句话内容齐" ;; *) bad "首次三句话内容齐（$out）" ;; esac
 out=$(tool_first_use_intro)
@@ -1181,29 +1184,24 @@ out=$(tool_term_explain_once ufw || true)
 [ -z "$out" ] && ok "术语不重复刷屏" || bad "术语不重复刷屏（$out）"
 out=$(tool_term_explain_once swap)
 case "$out" in *应急内存*) ok "术语不同词各解释一次" ;; *) bad "术语不同词各解释一次（$out）" ;; esac
-# 自更新：fixture 假 install.sh，不真联网；有新版一行提示含联网说明
-printf 'VPSDAZI_RELEASE_VERSION="5.2.0"\n' > "$B_TMP/install-new.sh"
-printf 'VPSDAZI_RELEASE_VERSION="5.1.1"\n' > "$B_TMP/install-same.sh"
-rm -rf "$B_TMP/state"
-out=$(VPSDAZI_TEST_TODAY=2026-12-15 VPSDAZI_UPDATE_FIXTURE_FILE="$B_TMP/install-new.sh" tool_self_update_notice)
-case "$out" in *"联网查版本发现新版 v5.2.0"*"不会自动更新"*) ok "自更新有新版一行提示" ;; *) bad "自更新有新版一行提示（$out）" ;; esac
-# 同一天不重复请求：fixture 换成同版本，仍读缓存提示新版
-out=$(VPSDAZI_TEST_TODAY=2026-12-15 VPSDAZI_UPDATE_FIXTURE_FILE="$B_TMP/install-same.sh" tool_self_update_notice)
-case "$out" in *"新版 v5.2.0"*) ok "自更新当天不重复请求读缓存" ;; *) bad "自更新当天不重复请求读缓存（$out）" ;; esac
-# 第二天重新查：同版本静默
-out=$(VPSDAZI_TEST_TODAY=2026-12-16 VPSDAZI_UPDATE_FIXTURE_FILE="$B_TMP/install-same.sh" tool_self_update_notice)
-[ -z "$out" ] && ok "自更新无新版静默" || bad "自更新无新版静默（$out）"
-# 失败静默且当天不重试
-out=$(VPSDAZI_TEST_TODAY=2026-12-17 VPSDAZI_UPDATE_FIXTURE_FAIL=1 tool_self_update_notice)
-[ -z "$out" ] && ok "自更新失败静默" || bad "自更新失败静默（$out）"
-out=$(VPSDAZI_TEST_TODAY=2026-12-17 VPSDAZI_UPDATE_FIXTURE_FILE="$B_TMP/install-new.sh" tool_self_update_notice)
-[ -z "$out" ] && ok "自更新失败当天不重试" || bad "自更新失败当天不重试（$out）"
-# 关掉开关不查
-rm -rf "$B_TMP/state"
-out=$(VPSDAZI_NO_UPDATE_CHECK=1 VPSDAZI_TEST_TODAY=2026-12-18 VPSDAZI_UPDATE_FIXTURE_FILE="$B_TMP/install-new.sh" tool_self_update_notice)
-[ -z "$out" ] && [ ! -e "$B_TMP/state/update-check.txt" ] && ok "自更新可关且不写缓存" || bad "自更新可关且不写缓存（$out）"
-# 版本比较
-if tool_version_newer 5.2.0 5.1.1 && ! tool_version_newer 5.1.1 5.1.1 && ! tool_version_newer 5.1.0 5.1.1; then ok "版本比较"; else bad "版本比较"; fi
+# 更新只从 vp update 入口触发，首页不保留旧后台检查。
+if declare -F tool_self_update_notice >/dev/null || grep -q 'tool_self_update_notice' "$ROOT/bin/vpsdazi"; then
+  bad "移除首页静默联网的旧更新入口"
+else
+  ok "移除首页静默联网的旧更新入口"
+fi
+out=$( (unset VPSDAZI_STATE_DIR; XDG_STATE_HOME="$B_TMP/xdg"; id() { echo 1000; }; [[ $(id -u) == 1000 ]] && tool_xui_state_base) )
+[ "$out" = "$B_TMP/xdg/ithte-vps/state" ] && ok "独立加载工具箱也使用专用状态目录" || bad "工具箱状态仍指向其他项目（$out）"
+if (
+  # shellcheck source=/dev/null
+  . "$ROOT/core/state.sh"
+  export TMPDIR="$B_TMP/temporary"
+  mkdir -p "$TMPDIR/vpsdazi-tool.abcdefgh" "$B_TMP/state/tmp/vpsdazi-tool.abcdefgh" "$B_TMP/state/tmp/ithte-vps-tool.12345678"
+  touch -d '3 days ago' "$TMPDIR/vpsdazi-tool.abcdefgh" "$B_TMP/state/tmp/vpsdazi-tool.abcdefgh" "$B_TMP/state/tmp/ithte-vps-tool.12345678"
+  fresh=$(tool_private_tmpdir rsync) || exit 1
+  [[ $fresh == "$B_TMP/state/tmp/ithte-vps-tool."???????? && -d $fresh && ! -e $B_TMP/state/tmp/ithte-vps-tool.12345678 ]] &&
+    [[ -d $TMPDIR/vpsdazi-tool.abcdefgh && -d $B_TMP/state/tmp/vpsdazi-tool.abcdefgh ]]
+); then ok "工具临时目录只清理本项目过期文件"; else bad "工具临时目录归属校验"; fi
 # 日志封顶：history/apt 日志超限保留最近一段，备份不碰，软链接不碰
 rm -rf "$B_TMP/state"; mkdir -p "$B_TMP/state/logs" "$B_TMP/state/backups/keep"
 awk 'BEGIN{for(i=1;i<=200;i++) printf "line-%04d-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", i}' > "$B_TMP/state/history.log"

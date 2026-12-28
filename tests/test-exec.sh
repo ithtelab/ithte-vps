@@ -161,7 +161,7 @@ case "$1" in
       ssh.socket|sshd.socket)
         v=$(cat "$FAKE_STATE/ssh-socket-enabled" 2>/dev/null || echo disabled); echo "$v"
         [ "$v" = enabled ] && exit 0; exit 1 ;;
-      vpsdazi-safety-check.service)
+      ithte-vps-safety-check.service)
         if [ -f "$FAKE_STATE/boot-check-enabled" ]; then echo enabled; exit 0; fi
         echo disabled; exit 1 ;;
       fail2ban|fail2ban.service)
@@ -189,7 +189,7 @@ case "$1" in
       ssh.socket|sshd.socket)
         v=$(cat "$FAKE_STATE/ssh-socket-state" 2>/dev/null || echo inactive); echo "$v"
         [ "$v" = active ] && exit 0; exit 3 ;;
-      vpsdazi-*.service)
+      ithte-vps-*.service)
         echo inactive; exit 3 ;;
       x-ui|s-ui)
         if [ -f "$FAKE_STATE/$2-active" ]; then echo active; exit 0; fi
@@ -275,7 +275,7 @@ case "$*" in
       stop) rm -f "$FAKE_STATE/fail2ban-active" ;;
     esac
     ;;
-  *"vpsdazi-safety-check.service"*)
+  *"ithte-vps-safety-check.service"*)
     case "$1" in enable) touch "$FAKE_STATE/boot-check-enabled" ;; disable) rm -f "$FAKE_STATE/boot-check-enabled" ;; esac
     ;;
   *"ufw"*)
@@ -838,8 +838,8 @@ seed_swap_ok() { # 当前设备 /swapfile 2048MB 且 fstab 有对应自动行
 }
 seed_close_deadline() { # 关旧用例：安全网已挂、deadline 充足（真实流程状态）
   mkdir -p "$VPSDAZI_STATE_DIR"
-  printf 'unit=vpsdazi-test-close\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-  touch "$FAKE_STATE/timer-vpsdazi-test-close.timer"
+  printf 'unit=ithte-vps-ssh-restore-test-close\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+  touch "$FAKE_STATE/timer-ithte-vps-ssh-restore-test-close.timer"
 }
 _f2b_ipt_verified_fake() {
   cat > "$FAKEBIN/iptables" <<'IPTEOF'
@@ -935,13 +935,48 @@ reset_case
 out=$(VPSDAZI_STATE_DIR=/tmp/xyz state_dir)
 assert_eq "/tmp/xyz" "$out" "state_dir 优先用 VPSDAZI_STATE_DIR"
 out=$( (unset VPSDAZI_STATE_DIR; PATH="$IDBIN:$PATH" state_dir) )
-assert_eq "/var/lib/vpsdazi" "$out" "state_dir root 无覆盖用 /var/lib/vpsdazi"
+assert_eq "/var/lib/ithte-vps/state" "$out" "state_dir root 无覆盖用 /var/lib/ithte-vps/state"
+out=$( (unset VPSDAZI_TEST_MODE; VP_INSTALL_PREFIX=/usr/local PATH="$IDBIN:$PATH" state_dir) )
+assert_eq "/var/lib/ithte-vps/state" "$out" "安装版不采纳外部测试状态路径"
+out=$( (unset VPSDAZI_TEST_MODE; VP_INSTALL_PREFIX="$WORK/prefix" PATH="$IDBIN:$PATH" state_dir) )
+assert_eq "$WORK/prefix/var/lib/ithte-vps/state" "$out" "隔离前缀的安装测试不读取主机状态"
 echo 1000 > "$FAKE_STATE/uid"
 out=$( (unset VPSDAZI_STATE_DIR; XDG_STATE_HOME=/tmp/xdg PATH="$IDBIN:$PATH" state_dir) )
-assert_eq "/tmp/xdg/vpsdazi" "$out" "state_dir 普通用户用 XDG_STATE_HOME"
+assert_eq "/tmp/xdg/ithte-vps/state" "$out" "state_dir 普通用户用 XDG_STATE_HOME"
 out=$( (unset VPSDAZI_STATE_DIR; unset XDG_STATE_HOME; HOME=/home/tester PATH="$IDBIN:$PATH" state_dir) )
-assert_eq "/home/tester/.local/state/vpsdazi" "$out" "state_dir 无 XDG 用 ~/.local/state"
+assert_eq "/home/tester/.local/state/ithte-vps/state" "$out" "state_dir 无 XDG 用 ~/.local/state"
 echo 0 > "$FAKE_STATE/uid"
+
+# 独立状态不能通过嵌套路径、锁或历史恢复碰到上游和容器数据。
+_vpbase="$WORK/var/lib/ithte-vps"
+_oldbase="$WORK/var/lib/vpsdazi"
+mkdir -p "$_oldbase"
+printf 'keep\n' > "$_oldbase/history.log"
+ln -s "$_oldbase" "$_vpbase"
+if VPSDAZI_STATE_DIR="$_vpbase/state" state_ensure_dir >/dev/null 2>&1; then
+  not_ok "状态目录拒绝父目录软链接"
+else
+  ok "状态目录拒绝父目录软链接"
+fi
+assert_absent "$_oldbase/state" "状态目录不写穿父级软链接"
+rm "$_vpbase"
+mkdir -p "$_vpbase/gatus.12345678" "$_vpbase/state"
+printf 'app-data\n' > "$_vpbase/gatus.12345678/id"
+ln -s "$_oldbase/history.log" "$_vpbase/state/.mutation.lock"
+if ( VPSDAZI_STATE_DIR="$_vpbase/state"; state_mutation_lock ); then
+  not_ok "全局修改锁拒绝软链接"
+else
+  ok "全局修改锁拒绝软链接"
+fi
+assert_file_contains "$_oldbase/history.log" 'keep' "不截断原版记录"
+assert_file_contains "$_vpbase/gatus.12345678/id" 'app-data' "保留容器数据"
+if (
+  # shellcheck source=/dev/null
+  . "$REPO_DIR/core/ui.sh"
+  for target in /var/lib/ithte-vps/state/history.log /var/lib/ithte-vps/gatus.12345678/id /usr/local/bin/vp /usr/local/lib/ithte-vps/current/bin/vp /var/lib/vpsdazi/history.log /usr/local/bin/vpsdazi; do
+    ui_hist_restore_blocked_path "$target" || exit 1
+  done
+); then ok "历史单文件恢复拒绝覆盖两套程序及状态"; else not_ok "历史单文件恢复拒绝覆盖两套程序及状态"; fi
 
 state_add_favorite "Bad ID!" >/dev/null 2>&1; rc=$?
 assert_eq "2" "$rc" "收藏非法 ID 返回 2"
@@ -1849,8 +1884,8 @@ chmod +x "$WORK/fakehome/.local/lib/vpsdazi/current/bin/vpsdazi"
 out=$(HOME="$WORK/fakehome" VPSDAZI_HOME="$WORK/fakehome/.local/lib/vpsdazi/current" _exec_sudo_hint 2>&1)
 assert_contains "$out" "[错误] 必须以 root 用户运行此脚本！请先执行 sudo -i" "sudo 提示直接给 root 错误"
 assert_contains "$out" "没有执行任何修改" "sudo 提示说明未修改"
-assert_contains "$out" "切到 root 后再运行 vpsdazi" "sudo 提示切 root 后运行"
-case "$out" in *"sudo vpsdazi check"*) not_ok "sudo 提示不只给裸 sudo vpsdazi" ;; *) ok "sudo 提示不只给裸 sudo vpsdazi" ;; esac
+assert_contains "$out" "切到 root 后再运行 vp" "sudo 提示切 root 后运行"
+case "$out" in *"sudo vp check"*) not_ok "sudo 提示不只给裸 sudo vp" ;; *) ok "sudo 提示不只给裸 sudo vp" ;; esac
 
 # ---------- v1.1 第二轮：写入守卫 / 七态 / SSH 事务 / baseline ----------
 
@@ -1885,7 +1920,7 @@ out=$(printf 'y\n1\n' | step_ssh_password_off 2>&1); rc=$?
 assert_eq "0" "$rc" "关密码+协助取消安全网成功"
 assert_contains "$out" "安全网已在修改前启动并验证存在" "SSH timer 注册后验证存在"
 assert_contains "$out" "自动恢复已取消并验证" "SSH 验证后程序协助取消恢复"
-assert_file_contains "$FAKE_LOG" "systemctl stop vpsdazi-ssh-restore-" "协助取消真的停 timer"
+assert_file_contains "$FAKE_LOG" "systemctl stop ithte-vps-ssh-restore-" "协助取消真的停 timer"
 assert_file_contains "$FAKE_LOG" "timed-restore-fired" "超时恢复命令含执行后核验写 history"
 reset_case
 seed_pubkey
@@ -2452,7 +2487,7 @@ assert_contains "$out" "由搭子按推荐兜底补上" "tcpfit兜底询问出�
 if grep -q '设置密钥登录并关闭密码' core/exec.sh && grep -q '开启自动安全更新' core/exec.sh && grep -q '跳过这步，不设置' core/exec.sh; then ok "5.2.0 默认设置/开启、跳过最后"; else not_ok "5.2.0 默认设置/开启、跳过最后"; fi
 # shellcheck disable=SC2016 # 查源码字面量
 # shellcheck disable=SC2016 # 查源码字面量
-if grep -q 'vpsdazi-key-' core/exec.sh && grep -q 'DesktopDirectory' core/exec.sh && grep -qF 'basename "$key_dir")-ed25519' core/exec.sh && grep -qF 'rm -rf "$_EXEC_TEMP_KEY_DIR"' core/exec.sh; then ok "私钥唯一文件名与验证后删整目录"; else not_ok "私钥目录"; fi
+if grep -q 'ithte-vps-key-' core/exec.sh && grep -q 'DesktopDirectory' core/exec.sh && grep -qF 'basename "$key_dir")-ed25519' core/exec.sh && grep -qF 'rm -rf "$_EXEC_TEMP_KEY_DIR"' core/exec.sh; then ok "私钥唯一文件名与验证后删整目录"; else not_ok "私钥目录"; fi
 if grep -q 'Allowed-Origins' core/exec.sh; then not_ok "unattended不手写Origins"; else ok "unattended不手写Origins"; fi
 if grep -q 'daemon-reexec 失败仅提示' core/exec.sh; then ok "daemon-reexec容错不连坐"; else not_ok "daemon-reexec容错"; fi
 # unattended 已有配置不覆盖
@@ -3078,7 +3113,7 @@ D_IPV6_GLOBAL=yes
 out=$(printf '4\n' | step_ufw 2>&1); rc=$?
 assert_file_contains "$VPSDAZI_SYSROOT/etc/default/ufw" "IPV6=no" "C6 exec选暂不启用不改IPV6"
 # C7 密钥目录：随机后缀新目录不复用、内部拒软链接、chown不跟随、私钥路径明示
-if grep -qE 'mktemp -d .*vpsdazi-key-' core/exec.sh; then ok "C7 密钥目录随机后缀新建"; else not_ok "C7 密钥目录随机后缀新建"; fi
+if grep -qE 'mktemp -d .*ithte-vps-key-' core/exec.sh; then ok "C7 密钥目录随机后缀新建"; else not_ok "C7 密钥目录随机后缀新建"; fi
 # shellcheck disable=SC2016 # 故意单引号字面量匹配源码
 if grep -q 'chown -R "$_kuser" "$key_dir"' core/exec.sh; then not_ok "C7 chown不再递归跟随"; else ok "C7 chown不再递归跟随"; fi
 if grep -q 'chown -h' core/exec.sh; then ok "C7 chown不跟随软链接(-h)"; else not_ok "C7 chown不跟随软链接(-h)"; fi
@@ -3176,23 +3211,23 @@ for _t in "下载私钥 · 在自己的设备上操作" "A 窗口" "B 窗口" "D
           "验证成功后，程序会自动删除服务器上的临时私钥" "服务器临时私钥已自动删除"; do
   assert_contains "$out" "$_t" "6.1.0 密钥指引含「$_t」"
 done
-if printf '%s\n' "$out" | grep -qE 'vpsdazi-key-[0-9]{8}-[A-Za-z0-9]+-ed25519'; then ok "6.1.0 私钥唯一文件名（目录名-ed25519）"; else not_ok "6.1.0 私钥唯一文件名（目录名-ed25519）"; fi
+if printf '%s\n' "$out" | grep -qE 'ithte-vps-key-[0-9]{8}-[A-Za-z0-9]+-ed25519'; then ok "6.1.0 私钥唯一文件名（目录名-ed25519）"; else not_ok "6.1.0 私钥唯一文件名（目录名-ed25519）"; fi
 assert_eq "1" "$(printf '%s\n' "$out" | grep -c '服务器身份指纹')" "6.1.0 指纹只显示一行"
 case "$out" in *"SFTP"*|*"删除还是保留"*|*"[2] 保留备份"*) not_ok "6.1.0 不解释SFTP且无删除保留菜单" ;; *) ok "6.1.0 不解释SFTP且无删除保留菜单" ;; esac
 if grep -q 'integer expression' "$WORK/gen-err"; then not_ok "5.1.1 生成密钥无 integer 噪音"; else ok "5.1.1 生成密钥无 integer 噪音"; fi
-if find "$VPSDAZI_SYSROOT" -maxdepth 4 -name 'vpsdazi-key-*' | grep -q .; then not_ok "6.1.0 验证成功自动删临时私钥目录"; else ok "6.1.0 验证成功自动删临时私钥目录"; fi
+if find "$VPSDAZI_SYSROOT" -maxdepth 4 -name 'ithte-vps-key-*' | grep -q .; then not_ok "6.1.0 验证成功自动删临时私钥目录"; else ok "6.1.0 验证成功自动删临时私钥目录"; fi
 out=$(run_generated_key ""); rc=$?
 assert_eq "2" "$rc" "6.1.0 未确认下载不关密码"
 assert_contains "$out" "私钥还没确认下载保存，密码登录保持原样" "6.1.0 未下载明示保留路径不关密码"
-if find "$VPSDAZI_SYSROOT" -maxdepth 4 -name 'vpsdazi-key-*' -type d | grep -q .; then ok "6.1.0 未确认下载临时私钥还在"; else not_ok "6.1.0 未确认下载临时私钥还在"; fi
+if find "$VPSDAZI_SYSROOT" -maxdepth 4 -name 'ithte-vps-key-*' -type d | grep -q .; then ok "6.1.0 未确认下载临时私钥还在"; else not_ok "6.1.0 未确认下载临时私钥还在"; fi
 out=$(run_generated_key "EOF"); rc=$?
 assert_eq "2" "$rc" "6.1.0 下载确认 EOF 不关密码"
 assert_contains "$out" "私钥还没确认下载保存" "6.1.0 下载确认 EOF 按未下载不误删"
-if find "$VPSDAZI_SYSROOT" -maxdepth 4 -name 'vpsdazi-key-*' -type d | grep -q .; then ok "6.1.0 EOF 密钥目录还在"; else not_ok "6.1.0 EOF 密钥目录还在"; fi
+if find "$VPSDAZI_SYSROOT" -maxdepth 4 -name 'ithte-vps-key-*' -type d | grep -q .; then ok "6.1.0 EOF 密钥目录还在"; else not_ok "6.1.0 EOF 密钥目录还在"; fi
 # 删除失败如实报：假 rm 对密钥目录失败
 cat > "$KEYBIN/rm" <<EOF
 #!/bin/sh
-case "\$*" in *vpsdazi-key-*) exit 1 ;; esac
+case "\$*" in *ithte-vps-key-*) exit 1 ;; esac
 exec $(command -v rm) "\$@"
 EOF
 chmod +x "$KEYBIN/rm"
@@ -3242,7 +3277,7 @@ _EXEC_SSH_SECOND_CONN=yes; _EXEC_SSH_TIMER_CANCELLED=yes; seed_close_deadline
 out=$(_exec_ssh_close_old_offer "$VPSDAZI_SYSROOT/etc/ssh/sshd_config.d/00-vpsdazi-port.conf" no 22 30069 </dev/null 2>&1)
 assert_contains "$out" "旧 SSH 监听 22 已关闭" "5.1.1 关旧 22 成功"
 assert_file_contains "$VPSDAZI_SYSROOT/etc/ssh/sshd_config.d/00-vpsdazi-port.conf" "Port 30069" "5.1.1 关旧后只留新端口"
-rm -f "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "$FAKE_STATE/timer-vpsdazi-test-close.timer"
+rm -f "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "$FAKE_STATE/timer-ithte-vps-ssh-restore-test-close.timer"
 D_SSH_PORTS=30069; D_SSH_PORTS_CONFIDENCE=confirmed; D_SSH_SESSION_PORT=22; D_FAIL2BAN=absent
 export SSH_CONNECTION='203.0.113.5 51000 198.51.100.2 22'
 out=$(printf 'y\n' | step_fail2ban 2>&1); rc=$?
@@ -3707,14 +3742,14 @@ if _exec_progress_step_still_valid 6; then ok "审阅 skipped 目标已达续跑
 # 安全网门禁：timer 还在倒计时暂停叠加改动
 reset_case
 mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ssh-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-touch "$FAKE_STATE/timer-vpsdazi-ssh-restore-test.timer"
+printf 'unit=ithte-vps-ssh-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+touch "$FAKE_STATE/timer-ithte-vps-ssh-restore-test.timer"
 out=$(printf '\n' | _exec_safety_net_gate 2>&1); rc=$?
 assert_eq "1" "$rc" "5.2.0 安全网倒计时门禁暂停"
 assert_contains "$out" "安全网待恢复" "5.2.0 安全网门禁说明"
-assert_contains "$out" "vpsdazi history" "5.2.0 安全网门禁给程序内取消入口"
-rm -f "$FAKE_STATE/timer-vpsdazi-ssh-restore-test.timer"
-printf 'unit=vpsdazi-ssh-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) - 60 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+assert_contains "$out" "vp history" "5.2.0 安全网门禁给程序内取消入口"
+rm -f "$FAKE_STATE/timer-ithte-vps-ssh-restore-test.timer"
+printf 'unit=ithte-vps-ssh-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) - 60 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
 out=$(printf '\n' | _exec_safety_net_gate 2>&1); rc=$?
 assert_eq "1" "$rc" "5.2.0 安全网已到期仍阻断不叠加"
 assert_contains "$out" "已过恢复时刻" "5.2.0 安全网过期明示待恢复"
@@ -3734,12 +3769,12 @@ assert_contains "$out" "冲突提醒" "5.2.0 回滚预览明示冲突"
 assert_contains "$out" "apt 升级/新装的软件包不在快照里" "5.2.0 回滚明说 apt 不可回滚"
 # 临时私钥提示不自动删
 reset_case
-mkdir -p "$VPSDAZI_SYSROOT/root/vpsdazi-key-20261214-AbCdEf"
-printf 'PRIVATE\n' > "$VPSDAZI_SYSROOT/root/vpsdazi-key-20261214-AbCdEf/id_ed25519"
+mkdir -p "$VPSDAZI_SYSROOT/root/ithte-vps-key-20261214-AbCdEf"
+printf 'PRIVATE\n' > "$VPSDAZI_SYSROOT/root/ithte-vps-key-20261214-AbCdEf/id_ed25519"
 out=$(_exec_temp_key_notice 2>&1)
 assert_contains "$out" "临时私钥目录" "5.2.0 临时私钥目录提示"
 assert_contains "$out" "不会自动删" "5.2.0 临时私钥不误删"
-assert_exists "$VPSDAZI_SYSROOT/root/vpsdazi-key-20261214-AbCdEf/id_ed25519" "5.2.0 临时私钥提示后文件还在"
+assert_exists "$VPSDAZI_SYSROOT/root/ithte-vps-key-20261214-AbCdEf/id_ed25519" "5.2.0 临时私钥提示后文件还在"
 case "$out" in *PRIVATE*) not_ok "5.2.0 私钥内容不进提示/日志" ;; *) ok "5.2.0 私钥内容不进提示/日志" ;; esac
 # 业务分层报告：协议/对外回环/进程/HTTP未验写清
 reset_case
@@ -3787,27 +3822,27 @@ mkdir -p "$VPSDAZI_SYSROOT/root" "$WORK/elsewhere3"
 ln -s "$WORK/elsewhere3" "$VPSDAZI_SYSROOT/root/.ssh"
 out=$(printf '1\n' | step_ssh_key_optional 2>&1); rc=$?
 assert_eq "2" "$rc" "C1 P0-03 .ssh 软链接生成密钥被拒"
-case "$VPSDAZI_SYSROOT"/root/vpsdazi-key-* in *'*') ok "C1 P0-03 被拒时不生成临时私钥" ;; *) not_ok "C1 P0-03 被拒时不生成临时私钥" ;; esac
+case "$VPSDAZI_SYSROOT"/root/ithte-vps-key-* in *'*') ok "C1 P0-03 被拒时不生成临时私钥" ;; *) not_ok "C1 P0-03 被拒时不生成临时私钥" ;; esac
 
 # P0-02 统一程序内取消入口删 state，提示不给裸 systemctl stop
 reset_case
 mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ssh-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-touch "$FAKE_STATE/timer-vpsdazi-ssh-restore-test.timer"
+printf 'unit=ithte-vps-ssh-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+touch "$FAKE_STATE/timer-ithte-vps-ssh-restore-test.timer"
 out=$(printf 'y\n' | _exec_safety_net_gate 2>&1); rc=$?
 assert_eq "1" "$rc" "C1 P0-02 无目标记录的端口迁移不凭声明取消"
 assert_exists "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "C1 P0-02 拒绝取消保留状态文件"
-assert_exists "$FAKE_STATE/timer-vpsdazi-ssh-restore-test.timer" "C1 P0-02 拒绝取消保留 timer"
+assert_exists "$FAKE_STATE/timer-ithte-vps-ssh-restore-test.timer" "C1 P0-02 拒绝取消保留 timer"
 assert_contains "$out" "保留自动恢复" "C1 P0-02 拒绝取消说明保留恢复"
 reset_case
 mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ufw-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ufw-disable.state"
-touch "$FAKE_STATE/timer-vpsdazi-ufw-restore-test.timer" "$FAKE_STATE/peer-extra"
+printf 'unit=ithte-vps-ufw-restore-test\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ufw-disable.state"
+touch "$FAKE_STATE/timer-ithte-vps-ufw-restore-test.timer" "$FAKE_STATE/peer-extra"
 out=$(printf '1\n' | _exec_leftover_safety_check ufw "$VPSDAZI_STATE_DIR/ufw-disable.state" 防火墙 2>&1); rc=$?
 assert_eq "0" "$rc" "C1 P0-02 遗留 UFW 安全网程序内取消"
 assert_absent "$VPSDAZI_STATE_DIR/ufw-disable.state" "C1 P0-02 遗留取消删 UFW 状态"
 if grep -q '手动取消：systemctl stop\|手动 systemctl stop' core/exec.sh; then not_ok "C1 P0-02 提示不再裸 systemctl stop"; else ok "C1 P0-02 提示不再裸 systemctl stop"; fi
-assert_contains "$(_exec_safety_cancel_hint ssh)" "vpsdazi history" "C1 P0-02 SSH 取消指程序内入口"
+assert_contains "$(_exec_safety_cancel_hint ssh)" "vp history" "C1 P0-02 SSH 取消指程序内入口"
 assert_contains "$(_exec_safety_cancel_hint ufw)" "重新运行一条龙" "C1 P0-02 UFW 取消指程序内入口"
 
 # P1-01/P1-02 按编号删原始规则，双栈查，来源限定不动
@@ -3975,12 +4010,12 @@ if grep -RIn '手动 systemctl stop\|手动取消：systemctl stop\|确认保留
 else ok "审阅 P0-02 无手动停 timer 文案"; fi
 # state 在即待恢复：timer inactive/过期非交互阻断且保留 state+fired
 reset_case; mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ssh-restore-x\ndeadline_epoch=%s\n' "$(( $(date +%s) - 60 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-touch "$VPSDAZI_STATE_DIR/ssh-restore-port.state.vpsdazi-ssh-restore-x.fired"
+printf 'unit=ithte-vps-ssh-restore-x\ndeadline_epoch=%s\n' "$(( $(date +%s) - 60 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+touch "$VPSDAZI_STATE_DIR/ssh-restore-port.state.ithte-vps-ssh-restore-x.fired"
 out=$(printf '\n' | _exec_safety_net_gate 2>&1); rc=$?
 assert_eq "1" "$rc" "审阅 安全网过期 gate 阻断"
 assert_exists "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "审阅 安全网过期不删 state"
-assert_exists "$VPSDAZI_STATE_DIR/ssh-restore-port.state.vpsdazi-ssh-restore-x.fired" "审阅 安全网过期不删 fired"
+assert_exists "$VPSDAZI_STATE_DIR/ssh-restore-port.state.ithte-vps-ssh-restore-x.fired" "审阅 安全网过期不删 fired"
 # 7.0.0 Ubuntu 真机：socket 恢复停 ssh.service 后 RuntimeDirectory=sshd
 # 使 /run/sshd 被 systemd 清掉，恢复片段随后 sshd -t 因缺 privsep 目录
 # 失败判 unverified，入口实际已恢复却残留 state。恢复核验须先补回
@@ -4014,16 +4049,16 @@ seed_stale_restored() {
   mkdir -p "$VPSDAZI_STATE_DIR"
   D_IPV6_GLOBAL=yes
   printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\nLISTEN 0 8192 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 8192 [::]:22 [::]:*\n' > "$FAKE_STATE/ss-listen-custom"
-  printf 'unit=vpsdazi-ssh-restore-ssh-port-20261216205737-7108\nmodule=ssh-port\nconf=%s\nexpect_ports=22\narmed_at=2026-12-16 20:57:38\ndeadline_epoch=%s\nrestore_cmd=true\n' \
+  printf 'unit=ithte-vps-ssh-restore-ssh-port-20261216205737-7108\nmodule=ssh-port\nconf=%s\nexpect_ports=22\narmed_at=2026-12-16 20:57:38\ndeadline_epoch=%s\nrestore_cmd=true\n' \
     "$VPSDAZI_SYSROOT/etc/systemd/system/ssh.socket.d/zz-vpsdazi.conf" "$(( $(date +%s) - 60 ))" \
     > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-  touch "$VPSDAZI_STATE_DIR/ssh-restore-port.state.vpsdazi-ssh-restore-ssh-port-20261216205737-7108.fired"
+  touch "$VPSDAZI_STATE_DIR/ssh-restore-port.state.ithte-vps-ssh-restore-ssh-port-20261216205737-7108.fired"
 }
 reset_case; seed_stale_restored
 out=$(printf '\n' | _exec_safety_net_gate 2>&1); rc=$?
 assert_eq "0" "$rc" "7.0.0 恢复后残留 state 复检通过 gate 放行"
 assert_absent "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "7.0.0 复检通过清残留 state"
-assert_absent "$VPSDAZI_STATE_DIR/ssh-restore-port.state.vpsdazi-ssh-restore-ssh-port-20261216205737-7108.fired" "7.0.0 复检通过清 fired"
+assert_absent "$VPSDAZI_STATE_DIR/ssh-restore-port.state.ithte-vps-ssh-restore-ssh-port-20261216205737-7108.fired" "7.0.0 复检通过清 fired"
 assert_contains "$out" "自动恢复已完成并复检通过" "7.0.0 复检清理明说依据"
 reset_case; seed_stale_restored
 mkdir -p "$VPSDAZI_SYSROOT/etc/systemd/system/ssh.socket.d"
@@ -4033,7 +4068,7 @@ assert_eq "1" "$rc" "7.0.0 conf 仍在复检不过 gate 仍阻断"
 assert_exists "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "7.0.0 conf 仍在保留 state"
 assert_contains "$out" "复检未通过" "7.0.0 复检不过明说原因"
 reset_case; seed_stale_restored
-rm -f "$VPSDAZI_STATE_DIR/ssh-restore-port.state.vpsdazi-ssh-restore-ssh-port-20261216205737-7108.fired"
+rm -f "$VPSDAZI_STATE_DIR/ssh-restore-port.state.ithte-vps-ssh-restore-ssh-port-20261216205737-7108.fired"
 out=$(printf '\n' | _exec_safety_net_gate 2>&1); rc=$?
 assert_eq "1" "$rc" "7.0.0 无 fired 不能证明已恢复 gate 仍阻断"
 assert_exists "$VPSDAZI_STATE_DIR/ssh-restore-port.state" "7.0.0 无 fired 保留 state"
@@ -4074,15 +4109,15 @@ assert_contains "$out" "交接单可能已过期" "7.0.0 交接单端口变化�
 assert_contains "$out" "现在 22" "7.0.0 交接单过期提示给当前端口"
 # 恢复 service 执行中：统一取消返回 2 且保留 state
 reset_case; mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ssh-restore-y\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-touch "$FAKE_STATE/timer-vpsdazi-ssh-restore-y.timer"
-# fake systemctl 对 vpsdazi-*.service 恒 inactive，临时覆盖成 active
+printf 'unit=ithte-vps-ssh-restore-y\ndeadline_epoch=%s\n' "$(( $(date +%s) + 600 ))" > "$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+touch "$FAKE_STATE/timer-ithte-vps-ssh-restore-y.timer"
+# fake systemctl 对 ithte-vps-*.service 恒 inactive，临时覆盖成 active
 out=$(
   # shellcheck disable=SC2329 # 测试桩间接调用
   # shellcheck disable=SC2329  # 测试桩：覆盖 systemctl 供 _exec_safety_cancel_state 间接调用
   systemctl() {
     case "$*" in
-      *is-active*vpsdazi-ssh-restore-y.service*) echo active ;;
+      *is-active*ithte-vps-ssh-restore-y.service*) echo active ;;
       *is-active*) echo inactive ;;
       *) echo "systemctl $*" >> "$FAKE_LOG" ;;
     esac
@@ -4768,7 +4803,7 @@ assert_contains "$out" "chmod go-w" "A700二4 给手动修复引导"
 reset_case; set_d_defaults; chmod 775 "$VPSDAZI_SYSROOT/root"
 out=$(printf '1\n' | step_ssh_key_optional 2>&1); rc=$?
 assert_eq "2" "$rc" "A700二4 家目录775生成密钥阻断"
-if ls -d "$VPSDAZI_SYSROOT/root"/vpsdazi-key-* >/dev/null 2>&1; then not_ok "A700二4 生成路径阻断时不建密钥目录"; else ok "A700二4 生成路径阻断时不建密钥目录"; fi
+if ls -d "$VPSDAZI_SYSROOT/root"/ithte-vps-key-* >/dev/null 2>&1; then not_ok "A700二4 生成路径阻断时不建密钥目录"; else ok "A700二4 生成路径阻断时不建密钥目录"; fi
 assert_eq "775" "$(stat -c %a "$VPSDAZI_SYSROOT/root")" "A700二4 生成路径不自动改权限"
 
 # H01 公钥 cat 失败不覆盖旧钥；计数旧+1
@@ -4851,8 +4886,8 @@ assert_contains "$out" "deadline" "A700三04 说明deadline无法确认"
 reset_case; set_d_defaults
 printf 'Port 22\nPort 2222\n' > "$VPSDAZI_SYSROOT/etc/ssh/sshd_config.d/00-vpsdazi-port.conf"
 mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-test-close\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
-touch "$FAKE_STATE/timer-vpsdazi-test-close.timer"
+printf 'unit=ithte-vps-ssh-restore-test-close\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+touch "$FAKE_STATE/timer-ithte-vps-ssh-restore-test-close.timer"
 _EXEC_SSH_SECOND_CONN=yes; _EXEC_SSH_OLD_CLOSED=""
 printf 'y\n' > "$WORK/a700-in"; _exec_ssh_close_old_offer "$VPSDAZI_SYSROOT/etc/ssh/sshd_config.d/00-vpsdazi-port.conf" no 22 2222 <"$WORK/a700-in" >"$WORK/a700-out" 2>&1; out=$(cat "$WORK/a700-out")
 assert_eq "yes" "$_EXEC_SSH_OLD_CLOSED" "A700三10 关旧成功置标志"
@@ -4966,10 +5001,32 @@ rm -f "$FAKEBIN/ip" "$FAKE_STATE/ss-listen-custom"; hash -r
 
 # 一#6 safety-check After 含 ufw/ssh.socket
 reset_case; set_d_defaults
+_old_boot="$VPSDAZI_SYSROOT/etc/systemd/system/vpsdazi-safety-check.service"
+mkdir -p "$(dirname "$_old_boot")"
+printf 'upstream-service\n' > "$_old_boot"
 _exec_safety_boot_install >/dev/null 2>&1
-assert_file_contains "$VPSDAZI_SYSROOT/etc/systemd/system/vpsdazi-safety-check.service" "ufw.service" "A700一6 safety-check After含ufw"
-assert_file_contains "$VPSDAZI_SYSROOT/etc/systemd/system/vpsdazi-safety-check.service" "ssh.socket" "A700一6 safety-check After含ssh.socket"
+assert_file_contains "$VPSDAZI_SYSROOT/etc/systemd/system/ithte-vps-safety-check.service" "ufw.service" "A700一6 safety-check After含ufw"
+assert_file_contains "$VPSDAZI_SYSROOT/etc/systemd/system/ithte-vps-safety-check.service" "ssh.socket" "A700一6 safety-check After含ssh.socket"
 
+
+assert_file_contains "$_old_boot" 'upstream-service' "安装开机检查保留上游服务"
+_foreign_unit=vpsdazi-ssh-restore-ssh-port-20261216205737-7108
+_foreign_state="$VPSDAZI_STATE_DIR/ssh-restore-port.state"
+printf 'unit=%s\ndeadline_epoch=1\nrestore_cmd=touch "%s"\n' "$_foreign_unit" "$WORK/ran-foreign" > "$_foreign_state"
+_owned_state="$VPSDAZI_STATE_DIR/ufw-disable.state"
+printf 'unit=ithte-vps-ufw-restore-20261216205737-7108\ndeadline_epoch=1\nrestore_cmd=touch "%s"\n' "$WORK/ran-owned" > "$_owned_state"
+ln -s /bin/sh "$REALBIN/sh"
+/bin/sh "$VPSDAZI_STATE_DIR/safety-boot-check.sh" || not_ok "安全服务脚本执行失败"
+rm -f "$REALBIN/sh"
+assert_exists "$WORK/ran-owned" "启动检查执行本项目到期恢复事务"
+assert_absent "$WORK/ran-foreign" "启动检查不执行外部恢复事务"
+if _exec_safety_cancel_state "$_foreign_state"; then not_ok "拒绝取消外部恢复事务"; else ok "拒绝取消外部恢复事务"; fi
+assert_exists "$_foreign_state" "未知事务保留状态"
+if grep -qF "systemctl stop $_foreign_unit.timer" "$FAKE_LOG"; then not_ok "不触碰上游恢复定时器"; else ok "不触碰上游恢复定时器"; fi
+rm -f "$_foreign_state" "$_owned_state"
+_exec_safety_boot_maybe_remove
+assert_absent "$VPSDAZI_SYSROOT/etc/systemd/system/ithte-vps-safety-check.service" "只清理自己的开机检查"
+assert_file_contains "$_old_boot" 'upstream-service' "清理开机检查保留上游服务"
 
 # ---------- 对抗审阅 P1/P2/P3 回归 ----------
 # P1-2 安全网 verify absent 工具失败/空/非active 不假通过

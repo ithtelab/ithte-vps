@@ -20,19 +20,40 @@
 
 ## 快速开始
 
-现在提供**源码开发版**。在自己的 VPS 上装好 Git，用 root 登录，进入仅由 root 控制的目录，核对来源后运行。
+### 一键安装
+
+用 root 登录你的 Debian 或 Ubuntu 服务器，或先运行 `sudo -i`。确认已装好 curl，核对[安装脚本](../install.sh)后，在 Bash 中执行。
+
+```bash
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh | bash)
+```
+
+**装好一次，以后输入 `vp`。** 换目录、重新登录后都能用。安装只部署工具箱，九步初始化和常用脚本按需执行。
+
+```bash
+vp
+```
+
+| 查看版本 | 检查更新 | 确认升级 | 回退上一版 |
+| :---: | :---: | :---: | :---: |
+| `vp --version` | `vp update --check` | `vp update` | `vp rollback` |
+
+更新来自本仓库，启动时不会自动更新。也可在 **8 工具箱设置** 里检查更新、升级或离线回退。[查看安装与恢复说明](../README.md#更新与卸载)
+
+<details>
+<summary>已有原版，或想直接从源码运行？</summary>
+
+`vp` 与原版 `vpsdazi` 分开安装。iThte VPS 使用 `/var/lib/ithte-vps/state` 存放记录和备份，原版数据留在原处。避免同时修改同一台服务器的系统配置。
+
+如果只想查看源码，可在仅限 root 写入的目录核对后运行。源码入口不会管理全局安装。
 
 ```bash
 git clone https://github.com/ithtelab/ithte-vps.git &&
 cd ithte-vps &&
-export PATH="$PWD/bin:$PATH" &&
-vp
+./bin/vp
 ```
 
-`vp` 在本次 SSH 会话中有效。下次登录，进入仓库运行 `./bin/vp` 即可。独立安装与自动更新尚未开放。
-
-> [!NOTE]
-> 已经用过原版 vpsdazi？两者共用 `/var/lib/vpsdazi` 下的记录与配置备份。先备份，避免交替操作同一台主机。
+</details>
 
 ## 新机到手，哪些设置需要改？
 

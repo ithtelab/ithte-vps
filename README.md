@@ -16,16 +16,33 @@
 
 ## 快速开始
 
-当前为**源码开发版**，沿用 vpsdazi 基础版本 7.0.7，尚未开放远程安装。准备好 Git，用 root 登录自己管理的 VPS，或先执行 `sudo -i`。选择仅由 root 控制的目录，核对仓库来源后运行。
+**iThte VPS 1.0.0**　·　用 root 登录，或先运行 `sudo -i`。确认系统有 Bash、curl、CA 证书、tar 和 flock，核对[安装器](install.sh)来源后，在 Bash 中执行这一行。
+
+```bash
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh | bash)
+```
+
+安装完成后，在任意目录输入下面的命令。重新登录后同样有效。
+
+```bash
+vp
+```
+
+安装器只部署工具箱，启动菜单不会自动执行初始化。普通用户可运行 `vp toolbox` 或 `vp check --plan`。主菜单和更改系统的操作需要 root。
+
+<details>
+<summary>从源码运行，或检查命令位置</summary>
+
+- 运行 `type -a vp` 检查命令位置。默认入口是 `/usr/local/bin/vp`，已有其他同名命令时安装器会提示冲突。若当前会话的 `PATH` 缺少 `/usr/local/bin`，可先用完整路径启动。
+- 需要查看或调试源码时，在仅限 root 写入的目录检出并核对代码。源码入口不会管理已安装的版本。
 
 ```bash
 git clone https://github.com/ithtelab/ithte-vps.git &&
 cd ithte-vps &&
-export PATH="$PWD/bin:$PATH" &&
-vp
+./bin/vp
 ```
 
-上面的 `PATH` 设置只在当前会话生效。下次登录时，可进入仓库直接运行 `./bin/vp`。主菜单需要 root，普通用户可以用 `./bin/vp toolbox` 查目录，或用 `./bin/vp check --plan` 查看方案。
+</details>
 
 <a href="assets/readme/terminal-home.png"><picture><source media="(max-width: 540px)" srcset="assets/readme/terminal-compact.png"><img src="assets/readme/terminal-home.png" alt="iThte VPS 首页，主机概览和八项菜单" width="100%"></picture></a>
 
@@ -46,7 +63,7 @@ vp
 </details>
 
 > [!IMPORTANT]
-> 兼容入口 `bin/vpsdazi` 和原九步流程仍使用 `/var/lib/vpsdazi` 的配置备份与历史。已有原版安装时请先备份，避免多份源码交替修改同一台主机。新增容器的配置、历史与卷归档保存在 `/var/lib/ithte-vps`。
+> iThte VPS 将记录和配置备份放在 `/var/lib/ithte-vps/state`。安装器保留原版 `vpsdazi` 及其 `/var/lib/vpsdazi` 数据，不自动迁移旧备份。两套程序管理同一台机器上的系统服务，避免同时修改。
 
 ## 三大功能
 
@@ -182,7 +199,7 @@ vp diagnose disk          # 磁盘问题排查
 vp wizard new             # 新机验收向导
 vp wizard network         # 网络排查向导
 vp doctor                 # 程序自检
-vp update --check         # 查看更新入口
+vp update --check         # 查询最新发行版本
 vp --version              # 查看版本
 vp --help                 # 完整命令帮助
 ```
@@ -199,7 +216,18 @@ vp --help                 # 完整命令帮助
 
 ## 更新与卸载
 
-`vp update --check` 只显示本仓库的版本说明，不联网，不会自动更新。源码运行没有安装系统级 `vp` 命令，`vp uninstall` 和 `vp rollback` 已关闭。删除源码不会撤销系统配置、卸载软件、停止监测或清理备份。请先处理待恢复事务并核对数据位置。
+工具箱启动时不会自动更新。进入 **8 工具箱设置**，或直接用命令管理版本。
+
+| 命令 | 设置 | 行为 |
+| --- | :---: | --- |
+| `vp update --check` | 4 | 只查询本仓库的发行记录，显示当前版本与可用版本 |
+| `vp update` | 5 | 有新版时列出变更来源，输入 `y` 才下载并安装。回车取消 |
+| `vp rollback` | 6 | 离线校验上一版，确认后切回。首次安装还没有上一版 |
+| `vp uninstall` | — | 确认后移除启动命令和已登记的程序版本，保留配置、记录、备份与另装的工具 |
+
+安装器从 [ithtelab/ithte-vps](https://github.com/ithtelab/ithte-vps) 下载固定版本，逐文件核对 SHA-256，再切换 `/usr/local/lib/ithte-vps/current`。更新时还会用 [release.tsv](release.tsv) 核对安装器。两者由同一仓库发布，完整性检查依赖仓库和 HTTPS 的可信度。
+
+切换后会直接执行 `vp --version` 和 `vp doctor`。自检失败时尝试切回并复核，结果以终端提示为准。回退程序不撤销系统变更。若提示 SSH 或防火墙仍有恢复任务，请按[恢复指南](docs/recovery-guide.md)先处理，再管理版本。
 
 ## 来源与许可
 

@@ -408,7 +408,7 @@ _exec_write_file() {
   _exec_backup_or_stop "$path" "$module" || return 1
   backup="$_EXEC_BACKUP_RESULT"
   _EXEC_LAST_BACKUP="$backup"
-  tmp=$(mktemp "$dir/.vpsdazi.XXXXXX") || return 1
+  tmp=$(mktemp "$dir/.ithte-vps.XXXXXX") || return 1
   if ! printf '%s' "$content" > "$tmp"; then
     rm -f "$tmp"
     return 1
@@ -464,7 +464,7 @@ _exec_restore_file() {
   if [ -L "$backup" ]; then
     # 恢复软链接本身：临时链接 + mv -T 原子替换，验证目标一致
     local _tgt; _tgt=$(readlink "$backup" 2>/dev/null)
-    tmp="$dir/.vpsdazi-link.$$"
+    tmp="$dir/.ithte-vps-link.$$"
     rm -f "$tmp"
     if ! ln -s "$_tgt" "$tmp" 2>/dev/null || ! mv -T "$tmp" "$path" 2>/dev/null; then
       rm -f "$tmp"; return 1
@@ -473,8 +473,8 @@ _exec_restore_file() {
     _exec_hist "$module" "rollback" "已还原软链接 $path -> $_tgt（验证：$_EXEC_RESTORE_VERIFIED）"
     return 0
   fi
-  tmp=$(mktemp "$dir/.vpsdazi.XXXXXX") || return 1
-  # 中断清理：INT/TERM 时删临时文件再退出，不留 .vpsdazi.* 残留
+  tmp=$(mktemp "$dir/.ithte-vps.XXXXXX") || return 1
+  # 中断清理：INT/TERM 时删临时文件再退出，不留 .ithte-vps.* 残留
   trap 'rm -f "$tmp"; trap - INT TERM; kill -INT $$' INT
   trap 'rm -f "$tmp"; trap - INT TERM; kill -TERM $$' TERM
   if ! cp -a "$backup" "$tmp" 2>/dev/null; then
@@ -565,10 +565,10 @@ _exec_system_busy() {
 }
 
 # 非 root 时的提示：给可复制的完整路径命令（sudo 的 PATH 里通常没有
-# ~/.local/bin，直接写 sudo -i 后运行 vpsdazi 会找不到命令），并说明安全取舍。
+# ~/.local/bin，直接写 sudo -i 后运行 vp 会找不到命令），并说明安全取舍。
 _exec_sudo_hint() {
   echo "[错误] 必须以 root 用户运行此脚本！请先执行 sudo -i"
-  echo "上面只是方案预览，没有执行任何修改。切到 root 后再运行 vpsdazi；还没安装的，切到 root 后重跑一行安装命令。"
+  echo "上面只是方案预览，没有执行任何修改。切到 root 后再运行 vp；还没安装的，切到 root 后重跑一行安装命令。"
 }
 
 # 执行前检查：root、交互终端、支持等级、cloud-init/apt 忙碌等待。
@@ -1292,7 +1292,7 @@ _exec_tz_set_localtime_link() { # zone_name
   _lt=$(sysroot_path /etc/localtime)
   _exec_guard_write_path "$_lt" || return 1
   mkdir -p "$(dirname "$_lt")" 2>/dev/null || return 1
-  _tmp="$(dirname "$_lt")/.vpsdazi-localtime.$$"
+  _tmp="$(dirname "$_lt")/.ithte-vps-localtime.$$"
   rm -f "$_tmp"
   if ! ln -s "/usr/share/zoneinfo/$1" "$_tmp" 2>/dev/null || ! mv -T "$_tmp" "$_lt" 2>/dev/null; then
     rm -f "$_tmp"; return 1
@@ -4046,7 +4046,7 @@ _exec_ssh_timer_get() { # module -> unit (回退当前全局，兼容旧调用)
 _exec_safety_cancel_hint() { # [ssh|ufw]
   case "${1:-ssh}" in
     ufw) printf '%s' "请保留当前窗口；确认新连接能登录后重新运行一条龙，由程序核对新连接再取消，或等待自动恢复并复检。不要单独停止 timer" ;;
-    *) printf '%s' "运行 vpsdazi history 选 7 或 vpsdazi doctor 查看自动恢复状态；迁移未确认时保留保护，等待恢复后重试。不要单独停止 timer" ;;
+    *) printf '%s' "运行 vp history 选 7 或 vp doctor 查看自动恢复状态；迁移未确认时保留保护，等待恢复后重试。不要单独停止 timer" ;;
   esac
 }
 # unit 实际状态：只认 systemctl is-active 的明确输出；命令缺失、
@@ -4077,6 +4077,7 @@ _exec_safety_unit_gone() { # unit.timer|unit.service
 # service 都须 inactive/failed/gone。任一 active/unknown 不算取消。
 _exec_safety_timer_cancelled_verified() { # unit（不带后缀）
   local _unit="$1" _stop_ok=no _st
+  state_safety_unit_owned "$_unit" || return 1
   if systemctl stop "${_unit}.timer" >/dev/null 2>&1; then _stop_ok=yes; fi
   if [ "$_stop_ok" != "yes" ] && ! _exec_safety_unit_gone "${_unit}.timer"; then
     return 1
@@ -4254,11 +4255,11 @@ _exec_safety_arm_abort() {
       [ "$_kept" = "yes" ] && { _exec_safety_boot_install >/dev/null 2>&1 || true; }
     fi
     if [ "$_kept" = "yes" ]; then
-      echo "$_reason，安全网未挂上、本次操作未继续；但取消 timer 未验证，状态已保留并阻断叠加改动，它到点可能自动还原一次，不要关窗口，等它还原或确认无误后再重跑（timer：$_unit.timer，状态可敲 vpsdazi doctor 查看）。"
+      echo "$_reason，安全网未挂上、本次操作未继续；但取消 timer 未验证，状态已保留并阻断叠加改动，它到点可能自动还原一次，不要关窗口，等它还原或确认无误后再重跑（timer：$_unit.timer，状态可敲 vp doctor 查看）。"
     elif [ "$_kept" = "other" ]; then
-      echo "$_reason，安全网未挂上、本次操作未继续；但取消 timer 未验证，且状态文件已有其他待恢复事务、未覆盖它，它到点可能自动还原一次，不要关窗口，等它还原或确认无误后再重跑（timer：$_unit.timer，状态可敲 vpsdazi doctor 查看）。"
+      echo "$_reason，安全网未挂上、本次操作未继续；但取消 timer 未验证，且状态文件已有其他待恢复事务、未覆盖它，它到点可能自动还原一次，不要关窗口，等它还原或确认无误后再重跑（timer：$_unit.timer，状态可敲 vp doctor 查看）。"
     else
-      echo "$_reason，安全网未挂上、本次操作未继续；但取消 timer 未验证且状态未能落盘，它到点可能自动还原一次，不要关窗口，等它还原或确认无误后再重跑（timer：$_unit.timer，状态可敲 vpsdazi doctor 查看）。"
+      echo "$_reason，安全网未挂上、本次操作未继续；但取消 timer 未验证且状态未能落盘，它到点可能自动还原一次，不要关窗口，等它还原或确认无误后再重跑（timer：$_unit.timer，状态可敲 vp doctor 查看）。"
     fi
   fi
   # 事务未成立：清入口记录，防陈旧记录影响后续独立 reload/restart
@@ -4271,17 +4272,21 @@ _exec_safety_arm_abort() {
 # deadline 或 timer 丢失则执行恢复并核验，验证后才删状态（取消失败保留）
 _exec_safety_boot_install() {
   local dir script unit_file
-  dir=$(state_dir); script="$dir/safety-boot-check.sh"
-  unit_file="$(sysroot_path /etc/systemd/system/vpsdazi-safety-check.service)"
-  mkdir -p "$dir" "$(dirname "$unit_file")" 2>/dev/null || return 1
-  # 状态目录按实际 state_dir 写进脚本，不硬编码 /var/lib/vpsdazi
+  dir=$(state_ensure_dir) || return 1
+  script="$dir/safety-boot-check.sh"
+  unit_file="$(sysroot_path /etc/systemd/system/ithte-vps-safety-check.service)"
+  [[ ! -L $script && ! -L $unit_file ]] || return 1
+  mkdir -p "$(dirname "$unit_file")" 2>/dev/null || return 1
+  # 状态目录按实际 state_dir 写进脚本，不硬编码安装路径
   cat > "$script" <<EOS
 #!/bin/sh
+$(declare -f state_safety_unit_owned)
 for st in "$dir"/ssh-restore-*.state "$dir"/ufw-disable.state "$dir"/ufw-ipv6-guard.state; do
-  [ -f "\$st" ] || continue
+  [ -f "\$st" ] && [ ! -L "\$st" ] || continue
   deadline=\$(sed -n 's/^deadline_epoch=//p' "\$st" | head -1)
   cmd=\$(sed -n 's/^restore_cmd=//p' "\$st" | head -1)
   unit=\$(sed -n 's/^unit=//p' "\$st" | head -1)
+  state_safety_unit_owned "\$unit" || continue
   now=\$(date +%s)
   case "\$deadline" in ''|*[!0-9]*) continue ;; esac
   if [ "\$now" -ge "\$deadline" ] && [ -n "\$cmd" ]; then
@@ -4301,7 +4306,7 @@ EOS
   [ "$(stat -c %a "$script" 2>/dev/null)" = "700" ] || _boot_ok=no
   cat > "$unit_file" <<EOF
 [Unit]
-Description=vpsdazi safety-net boot check
+Description=iThte VPS safety-net boot check
 After=network.target ufw.service ssh.service sshd.service ssh.socket sshd.socket
 [Service]
 Type=oneshot
@@ -4312,8 +4317,8 @@ EOF
   [ -s "$unit_file" ] || _boot_ok=no
   grep -q "^ExecStart=$script\$" "$unit_file" 2>/dev/null || _boot_ok=no
   systemctl daemon-reload >/dev/null 2>&1 || _boot_ok=no
-  systemctl enable vpsdazi-safety-check.service >/dev/null 2>&1 || _boot_ok=no
-  [ "$(systemctl is-enabled vpsdazi-safety-check.service 2>/dev/null)" = "enabled" ] || _boot_ok=no
+  systemctl enable ithte-vps-safety-check.service >/dev/null 2>&1 || _boot_ok=no
+  [ "$(systemctl is-enabled ithte-vps-safety-check.service 2>/dev/null)" = "enabled" ] || _boot_ok=no
   _EXEC_SAFETY_BOOT_VERIFIED="$_boot_ok"
   [ "$_boot_ok" = "yes" ]
 }
@@ -4324,19 +4329,19 @@ _exec_safety_boot_maybe_remove() {
   done
   if [ "$found" -eq 0 ]; then
     local _unit_file _script _en
-    _unit_file=$(sysroot_path /etc/systemd/system/vpsdazi-safety-check.service)
+    _unit_file=$(sysroot_path /etc/systemd/system/ithte-vps-safety-check.service)
     _script="$(state_dir)/safety-boot-check.sh"
     # 本来就没有开机检查（没装过/已清掉）直接算清净，不因
     # is-enabled 对不存在 unit 的含糊输出误判未清。
     if [ ! -e "$_unit_file" ] && [ ! -L "$_unit_file" ] && [ ! -e "$_script" ] && [ ! -L "$_script" ]; then
-      _en=$(systemctl is-enabled vpsdazi-safety-check.service 2>/dev/null | head -n1 | tr -d ' \r')
+      _en=$(systemctl is-enabled ithte-vps-safety-check.service 2>/dev/null | head -n1 | tr -d ' \r')
       [ "$_en" != "enabled" ]
       return $?
     fi
-    systemctl disable vpsdazi-safety-check.service >/dev/null 2>&1 || return 1
+    systemctl disable ithte-vps-safety-check.service >/dev/null 2>&1 || return 1
     rm -f "$_unit_file" "$_script" 2>/dev/null || return 1
     systemctl daemon-reload >/dev/null 2>&1 || return 1
-    _en=$(systemctl is-enabled vpsdazi-safety-check.service 2>/dev/null | head -n1 | tr -d ' \r')
+    _en=$(systemctl is-enabled ithte-vps-safety-check.service 2>/dev/null | head -n1 | tr -d ' \r')
     [ ! -e "$_unit_file" ] && [ ! -L "$_unit_file" ] \
       && [ ! -e "$_script" ] && [ ! -L "$_script" ] \
       && [ "$_en" != "enabled" ]
@@ -4371,7 +4376,7 @@ _exec_ssh_safety_net_arm() {
   # 改前捕获真实入口 unit+原自启状态：恢复片段按记录 restart，
   # active+disabled 中途停服/重启后也拉得起且不擅自 enable。
   _exec_ssh_entry_capture || true
-  unit="vpsdazi-ssh-restore-${module}-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
+  unit="ithte-vps-ssh-restore-${module}-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
   hist="$(state_dir)/history.log"
   local statefile fired
   statefile=$(_exec_ssh_state_file "$module")
@@ -4555,7 +4560,7 @@ _exec_ssh_safety_net_cancel() {
   _EXEC_SSH_TIMER_CANCELLED="no"
   _EXEC_SAFETY_NET_UNVERIFIED="yes"
   if [ "$rc" -eq 2 ]; then
-    echo "警告：自动恢复已经触发/执行，取消来不及，新配置未保留；状态保留，恢复结果看 vpsdazi doctor / history。"
+    echo "警告：自动恢复已经触发/执行，取消来不及，新配置未保留；状态保留，恢复结果看 vp doctor / vp history。"
   else
     echo "警告：取消自动恢复失败或验证未通过，timer 可能还在。$(_exec_safety_cancel_hint ssh)。"
   fi
@@ -4906,7 +4911,7 @@ _exec_leftover_safety_check() { # module statefile label
   echo "提醒：上次的${label}安全网仍待处理（$when；timer 状态：$timer_state，恢复 service 状态：$svc_state），现在叠加新改动可能被它一起还原，或与待恢复状态打架。"
   if [ "$svc_state" = "active" ] || [ "$svc_state" = "activating" ]; then
     _EXEC_STEP_STATE="blocked"
-    _exec_detail "遗留安全网的恢复正在执行，这步先不改；等恢复完成并确认能登录后重跑。状态可敲 vpsdazi doctor 查看"
+    _exec_detail "遗留安全网的恢复正在执行，这步先不改；等恢复完成并确认能登录后重跑。状态可敲 vp doctor 查看"
     return 2
   fi
   if _exec_safety_cancel_offer "$statefile" "${label}安全网"; then
@@ -6338,9 +6343,9 @@ _exec_ssh_port_early_cleanup() { # new_port kind ufw_preexisting(yes=IPv4和IPv6
     fi
   fi
   if [ "$still" = "yes" ]; then
-    echo "清理未完成，安全网保留兜底，状态文件不删；敲 vpsdazi doctor 查看。" >&2
+    echo "清理未完成，安全网保留兜底，状态文件不删；敲 vp doctor 查看。" >&2
   elif ! _exec_ssh_safety_net_cancel "ssh-port"; then
-    echo "安全网取消未验证，状态文件保留（不强删），10 分钟后自动恢复或敲 vpsdazi doctor 查看。" >&2
+    echo "安全网取消未验证，状态文件保留（不强删），10 分钟后自动恢复或敲 vp doctor 查看。" >&2
   fi
 }
 # Fail2ban jail 端口同步并验生效：写文件不算数——回读 port 行、
@@ -7708,7 +7713,7 @@ _exec_ufw_ipv6_guard_arm() { # def bak boot_was
   fi
   _EXEC_UFW_IPV6_GUARD_UNIT=""
   _exec_has_systemd_run || return 1
-  unit="vpsdazi-ufw-ipv6-guard-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
+  unit="ithte-vps-ufw-ipv6-guard-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
   statefile=$(_exec_ufw_ipv6_guard_statefile)
   fired="${statefile}.${unit}.fired"
   hist="$(state_dir)/history.log"
@@ -8134,7 +8139,7 @@ _exec_ufw_timed_disable() {
   case "$was_active" in yes|no|unknown) ;; *) was_active=unknown ;; esac
   _EXEC_UFW_TIMER_UNIT=""
   if ! _exec_has_systemd_run; then return 2; fi
-  unit="vpsdazi-ufw-restore-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
+  unit="ithte-vps-ufw-restore-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
   hist="$(state_dir)/history.log"
   local _fired; _fired="$(state_dir)/ufw-disable.state.${unit}.fired"
   rm -f "$(state_dir)/ufw-disable.state".*.fired 2>/dev/null || true
@@ -8208,12 +8213,12 @@ _exec_ufw_timer_cancel() {
     _exec_hist "ufw" "timed-restore-cancelled" "取消自动回退并验证已停、状态已删（$_EXEC_UFW_TIMER_UNIT）"
     _EXEC_UFW_TIMER_UNIT=""
     [ "${_EXEC_SAFETY_BOOT_CLEANUP:-yes}" = "yes" ] \
-      || echo "提醒：开机检查服务清理未验证，状态可敲 vpsdazi doctor 查看。" >&2
+      || echo "提醒：开机检查服务清理未验证，状态可敲 vp doctor 查看。" >&2
     return 0
   fi
   _EXEC_SAFETY_NET_UNVERIFIED="yes"
   if [ "$rc" -eq 2 ]; then
-    echo "警告：自动关闭 UFW 已经触发，取消来不及；状态保留，看 vpsdazi doctor / history。"
+    echo "警告：自动关闭 UFW 已经触发，取消来不及；状态保留，看 vp doctor / vp history。"
   else
     echo "警告：取消 UFW 自动回退失败或验证未通过，timer 可能还在。$(_exec_safety_cancel_hint ufw)。"
   fi
@@ -10907,7 +10912,7 @@ _exec_biz_recheck() {
   fi
   if [ -n "$missing" ]; then
     _EXEC_BIZ_VERDICT="bad"
-    _EXEC_BIZ_DETAIL="异常：开始前在的 $missing 现在没了。先不要关当前窗口：在当前窗口运行 systemctl status x-ui（面板不是 x-ui 就换成它的服务名；只是端口没了，先确认面板/网站程序还在跑），看到 active (running) 算服务在跑；再确认防火墙和云安全组放行了业务端口；然后重新打开业务地址，能正常用才算恢复。想退回优化前：在 vpsdazi history 选 8 快照回滚。"
+    _EXEC_BIZ_DETAIL="异常：开始前在的 $missing 现在没了。先不要关当前窗口：在当前窗口运行 systemctl status x-ui（面板不是 x-ui 就换成它的服务名；只是端口没了，先确认面板/网站程序还在跑），看到 active (running) 算服务在跑；再确认防火墙和云安全组放行了业务端口；然后重新打开业务地址，能正常用才算恢复。想退回优化前：在 vp history 选 8 快照回滚。"
   elif [ -n "$unknown_parts" ]; then
     _EXEC_BIZ_VERDICT="unknown"
     _EXEC_BIZ_DETAIL="无法确认：$unknown_parts。不要当已存活：重新打开你的业务地址或面板，能正常打开使用才算没事；打不开就先不要关当前窗口，按异常处理。"
@@ -10962,7 +10967,7 @@ _exec_snapshot_apply_files() { # dir；逐文件恢复并验证，失败返回 1
           :
         else
           mkdir -p "$(dirname "$actual")" || return 1
-          tmp="$(dirname "$actual")/.vpsdazi-snap.$$"
+          tmp="$(dirname "$actual")/.ithte-vps-snap.$$"
           rm -f "$tmp"
           if ! ln -s "$target" "$tmp" || ! mv -f "$tmp" "$actual"; then
             rm -f "$tmp"; echo "恢复失败：重建软链接 $logical" >&2; return 1
@@ -10983,7 +10988,7 @@ _exec_snapshot_apply_files() { # dir；逐文件恢复并验证，失败返回 1
           :
         else
           mkdir -p "$(dirname "$actual")" || return 1
-          tmp=$(mktemp "$(dirname "$actual")/.vpsdazi-snap.XXXXXX") || return 1
+          tmp=$(mktemp "$(dirname "$actual")/.ithte-vps-snap.XXXXXX") || return 1
           if ! cp -a "$mirror" "$tmp" 2>/dev/null; then
             rm -f "$tmp"; echo "恢复失败：复制 $logical" >&2; return 1
           fi
@@ -11463,7 +11468,7 @@ _exec_snapshot_safety_arm() { # pre_dir cur_ports
   _exec_has_systemd_run || return 1
   case "$pre_dir$cur_ports" in *$'\n'*|*$'\r'*) echo "拒绝恢复：快照路径/端口含换行，安全网不挂，入口未改。" >&2; return 1 ;; esac
   [ -r "$pre_dir/manifest.tsv" ] || { echo "拒绝恢复：pre-restore 快照清单读不到，安全网不挂，入口未改。" >&2; return 1; }
-  unit="vpsdazi-snapshot-restore-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
+  unit="ithte-vps-snapshot-restore-$(TZ=Asia/Shanghai date '+%Y%m%d%H%M%S')-$$"
   hist="$(state_dir)/history.log"
   statefile=$(_exec_ssh_state_file snapshot)
   fired="${statefile}.${unit}.fired"
@@ -11905,7 +11910,7 @@ _exec_handover_text() {
     echo "  ${_EXEC_RESULTS[$i]%%$'\n'*}"
   done
   if [ -n "${_EXEC_SNAPSHOT_DIR:-}" ]; then
-    echo "优化前快照：$_EXEC_SNAPSHOT_DIR（vpsdazi history 选 8「恢复本次优化配置」可退回；apt 升级的包不退回）"
+    echo "优化前快照：$_EXEC_SNAPSHOT_DIR（vp history 选 8「恢复本次优化配置」可退回；apt 升级的包不退回）"
   else
     echo "优化前快照：无${_EXEC_SNAPSHOT_ERROR:+（$_EXEC_SNAPSHOT_ERROR）}；单步备份仍在 $dir/backups"
   fi
@@ -11938,7 +11943,7 @@ _exec_handover_emit() {
   fi
   if declare -F state_write_handover >/dev/null 2>&1; then
     local _hp="" _pipe_rc=() _hp_tmp=""
-    _hp_tmp=$(mktemp "${TMPDIR:-/tmp}/vpsdazi-handover-path.XXXXXX" 2>/dev/null) || _hp_tmp=""
+    _hp_tmp=$(mktemp "${TMPDIR:-/tmp}/ithte-vps-handover-path.XXXXXX" 2>/dev/null) || _hp_tmp=""
     if [ -n "$_hp_tmp" ]; then
       printf '%s\n' "$text" | state_write_handover > "$_hp_tmp"
       _pipe_rc=("${PIPESTATUS[@]}")
@@ -11948,7 +11953,7 @@ _exec_handover_emit() {
     if [ "${_pipe_rc[0]:-1}" -eq 0 ] && [ "${_pipe_rc[1]:-1}" -eq 0 ] && [ -n "$_hp" ] \
        && printf '%s\n' "$text" | cmp -s - "$_hp"; then
       _EXEC_HANDOVER_PATH="$_hp"
-      echo "  交接单已存并逐字节核对：$_EXEC_HANDOVER_PATH（以后在操作记录与恢复（vpsdazi history）选「看上次初始化结果」也能看）"
+      echo "  交接单已存并逐字节核对：$_EXEC_HANDOVER_PATH（以后在操作记录与恢复（vp history）选「看上次初始化结果」也能看）"
       _exec_hist "handover" "write" "$_EXEC_HANDOVER_PATH"
       return 0
     fi
@@ -12132,7 +12137,7 @@ _exec_safety_net_gate() { # [block]
   # 放行叠加，也不删 state。只能以新连接证据走统一取消，或暂停等恢复。
   _exec_print_danger "安全网待恢复（$pending）：$details。现在叠加新改动可能被它一起还原，或与待恢复状态打架。" 2
   if [ "${1:-}" = "block" ]; then
-    _exec_print_notice "本次不叠加修改。先等自动恢复完成，或确认新连接能登录后到 history 选 7 由程序核对新连接再取消；状态可敲 vpsdazi doctor 查看。不要关当前窗口，也不要单独停止 timer。" 2
+    _exec_print_notice "本次不叠加修改。先等自动恢复完成，或确认新连接能登录后运行 vp history 选 7 由程序核对新连接再取消；状态可敲 vp doctor 查看。不要关当前窗口，也不要单独停止 timer。" 2
     return 1
   fi
   local _st _all_cancelled=yes
@@ -12146,12 +12151,12 @@ _exec_safety_net_gate() { # [block]
   return 1
 }
 
-# 临时私钥不累积/不误删：只提示已有的 vpsdazi-key-* 目录，
+# 临时私钥不累积/不误删：只提示已有的 ithte-vps-key-* 目录，
 # 确认下载后由用户自己删；搭子不自动删（删错就没钥匙了）。
 _exec_temp_key_notice() {
   local home_sys d found=""
   home_sys=$(sysroot_path "$(_exec_target_home)")
-  for d in "$home_sys"/vpsdazi-key-*; do
+  for d in "$home_sys"/ithte-vps-key-*; do
     [ -d "$d" ] || continue
     found="${found:+$found、}$(_exec_target_home)/$(basename "$d")"
   done
@@ -12780,7 +12785,7 @@ _exec_existing_key_gate() {
   local _ans _home_sys _d _f _priv="" _logical="" _port
   _exec_temp_key_notice
   _home_sys=$(sysroot_path "$(_exec_target_home)")
-  for _d in "$_home_sys"/vpsdazi-key-*; do
+  for _d in "$_home_sys"/ithte-vps-key-*; do
     if [ ! -d "$_d" ] || [ -L "$_d" ]; then continue; fi
     for _f in "$_d"/*; do
       if [ ! -f "$_f" ] || [ -L "$_f" ]; then continue; fi
@@ -12956,12 +12961,12 @@ step_ssh_key_optional() { # [no-verify]：私钥不在手递归时跳过 verify 
       _exec_temp_key_notice
       # 随机后缀新目录、永不复用旧目录：旧目录可能被预置软链接或
       # 残留旧私钥，复用等于把新私钥写进别人能猜到的路径。
-      key_dir=$(mktemp -d "$_khome_sys/vpsdazi-key-$_kdate-XXXXXX") || { _exec_detail "建密钥目录失败，密码登录保持原样"; return 1; }
+      key_dir=$(mktemp -d "$_khome_sys/ithte-vps-key-$_kdate-XXXXXX") || { _exec_detail "建密钥目录失败，密码登录保持原样"; return 1; }
       _kdir_logical="$_khome/$(basename "$key_dir")"
       _kname="$(basename "$key_dir")-ed25519"
       chmod 700 "$key_dir" 2>/dev/null || { _exec_detail "密钥目录权限设置失败，密码登录保持原样"; return 1; }
       _exec_key_dir_refuse_symlinks "$key_dir" || { _exec_detail "密钥目录内部有软链接，拒绝使用，密码登录保持原样"; return 1; }
-      if ! ssh-keygen -t ed25519 -f "$key_dir/$_kname" -N '' -C "vpsdazi-$_kname" >/dev/null 2>&1; then
+      if ! ssh-keygen -t ed25519 -f "$key_dir/$_kname" -N '' -C "ithte-vps-$_kname" >/dev/null 2>&1; then
         _exec_detail "生成密钥失败，密码登录保持原样"
         return 1
       fi
@@ -13493,7 +13498,7 @@ _exec_oneclick_finish() {
     _exec_print_line "NAT/容器提示：内部 SSH 端口和 UFW 不要乱改（可能与商家转发冲突）；需要对外端口去商家面板配端口转发。" 2
   fi
   _exec_print_line "完整记录：$dir/history.log" 2
-  echo "  随时检查/回滚：运行 vpsdazi history，选 8「恢复本次优化配置」（看记录与备份恢复）"
+  echo "  随时检查/回滚：运行 vp history，选 8「恢复本次优化配置」（看记录与备份恢复）"
   [ -z "$_EXEC_APT_LOG" ] || _exec_print_line "APT 日志：$_EXEC_APT_LOG" 2
   if declare -F baseline_save >/dev/null 2>&1; then
     if baseline_save post >/dev/null 2>&1 && [ -s "$dir/baseline.txt" ]; then
@@ -13677,7 +13682,7 @@ _run_oneclick_locked() {
     oneclick_progress_save || echo "  警告：进度落盘失败，中断后可能无法续跑。"
   else
     if _exec_snapshot_capture "oneclick"; then
-      echo "  已拍优化前快照：$_EXEC_SNAPSHOT_DIR（vpsdazi history 选 8「恢复本次优化配置」可退回）"
+      echo "  已拍优化前快照：$_EXEC_SNAPSHOT_DIR（vp history 选 8「恢复本次优化配置」可退回）"
     else
       _exec_print_notice "警告：优化前快照失败（${_EXEC_SNAPSHOT_ERROR}），没有整份回滚点；每步仍有单文件备份，继续执行。" 2
       _exec_hist "oneclick" "snapshot-failed" "$_EXEC_SNAPSHOT_ERROR"

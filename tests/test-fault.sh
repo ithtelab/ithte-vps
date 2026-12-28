@@ -21,10 +21,10 @@ assert_contains() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1（缺少：$3）"
 assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1（期望 [$2]，实际 [$3]）"; fi; }
 assert_ne() { if [ "$2" != "$3" ]; then ok "$1"; else bad "$1（不应等于 [$2]）"; fi; }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
-export HOME="$WORK/home"
-mkdir -p "$HOME"
+export HOME="$WORK/home" VPSDAZI_STATE_DIR="$WORK/state-install"
+mkdir -p "$HOME" "$VPSDAZI_STATE_DIR"
 unset VPSDAZI_TEST_MODE VPSDAZI_SOURCE_DIR VPSDAZI_TARBALL_URL VPSDAZI_INSTALL_PREFIX
 
 # ---------- 安装器故障注入 ----------
@@ -34,10 +34,13 @@ make_source() {
   for d in bin core catalog docs scripts; do cp -a "$REPO_DIR/$d" "$dest/"; done
   for f in README.md LICENSE install.sh; do cp -a "$REPO_DIR/$f" "$dest/"; done
   sed -i "s/VPSDAZI_VERSION=\"[^\"]*\"/VPSDAZI_VERSION=\"$ver\"/" "$dest/bin/vpsdazi"
-  chmod +x "$dest/bin/vpsdazi"
+  chmod +x "$dest/bin/vp"
 }
 make_installer() {
-  bash "$REPO_DIR/scripts/gen-manifest.sh" "$1" > "$2.manifest" 2>/dev/null
+  bash "$REPO_DIR/scripts/gen-manifest.sh" "$1" > "$2.manifest" 2>"$2.gen.log" || {
+    cat "$2.gen.log" >&2
+    exit 1
+  }
   awk -v mf="$2.manifest" '
     BEGIN { while ((getline line < mf) > 0) m = m line "\n" }
     $0 == "__MANIFEST_BEGIN__" { print; printf "%s", m; skip = 1; next }
@@ -45,7 +48,9 @@ make_installer() {
     !skip
   ' "$REPO_DIR/install.sh" > "$2.filled"
   src_ver=$(sed -n 's/^VPSDAZI_VERSION="\(.*\)"/\1/p' "$1/bin/vpsdazi" | head -n 1)
-  sed "s/^VPSDAZI_RELEASE_VERSION=.*/VPSDAZI_RELEASE_VERSION=\"$src_ver\"/" "$2.filled" > "$2"
+  sed -e "s/^VPSDAZI_RELEASE_VERSION=.*/VPSDAZI_RELEASE_VERSION=\"$src_ver\"/" \
+    -e 's/^VPSDAZI_PIN_COMMIT=.*/VPSDAZI_PIN_COMMIT="0123456789abcdef0123456789abcdef01234567"/' \
+    "$2.filled" > "$2"
   chmod +x "$2"
 }
 SRC1="$WORK/src1"; make_source "$SRC1" 1.0.0
@@ -53,8 +58,10 @@ INST1="$WORK/install1.sh"; make_installer "$SRC1" "$INST1"
 SRC2="$WORK/src2"; make_source "$SRC2" 1.0.1
 INST2="$WORK/install2.sh"; make_installer "$SRC2" "$INST2"
 PREFIX="$WORK/prefix"
+LIB="$PREFIX/lib/ithte-vps"
 OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC1" VPSDAZI_INSTALL_PREFIX="$PREFIX" bash "$INST1" --no-run 2>&1); RC=$?
 assert_eq "故障注入基线安装成功" "0" "$RC"
+assert_eq "故障注入基线入口可执行" "iThte VPS 1.0.0" "$("$PREFIX/bin/vp" --version)"
 
 # A1 磁盘满（复制 staging 时 cp 失败）：明确报错、current 不变、无残留
 STUB="$WORK/stubbin"; mkdir -p "$STUB"
@@ -70,48 +77,104 @@ chmod +x "$STUB/cp"
 OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" PATH="$STUB:$PATH" bash "$INST2" --no-run 2>&1); RC=$?
 assert_ne "磁盘满复制失败退出码非0" "0" "$RC"
 assert_contains "磁盘满明确报错" "$OUT" "复制安装内容失败（磁盘空间不足或来源不可读）"
-assert_eq "磁盘满后 current 不变" "versions/1.0.0" "$(readlink "$PREFIX/lib/vpsdazi/current")"
-LEFTOVER=$(find "$PREFIX/lib/vpsdazi/versions" -maxdepth 1 -name '.tmp-*' -print)
+assert_eq "磁盘满后 current 不变" "versions/1.0.0" "$(readlink "$LIB/current")"
+LEFTOVER=$(find "$LIB/versions" -maxdepth 1 -name '.tmp-*' -print)
 assert_eq "磁盘满后无 staging 残留" "" "$LEFTOVER"
-VER=$("$PREFIX/bin/vpsdazi" --version 2>/dev/null)
-assert_contains "磁盘满后旧命令仍可运行" "$VER" "1.0.0"
+VER=$("$PREFIX/bin/vp" --version 2>/dev/null)
+assert_eq "磁盘满后旧命令仍可运行" "iThte VPS 1.0.0" "$VER"
 
-# A2 切换中途失败（命令链接位置被非空目录占住）：自动恢复旧 current
-rm -f "$PREFIX/bin/vpsdazi"
-mkdir -p "$PREFIX/bin/vpsdazi"
-touch "$PREFIX/bin/vpsdazi/occupant"
+# A2 先验证冲突预检，再独立注入中途故障，防止提前退出掩盖恢复路径。
+mv "$PREFIX/bin/vp" "$WORK/original-vp" || exit 1
+mkdir -p "$PREFIX/bin/vp"
+printf 'user data\n' > "$PREFIX/bin/vp/occupant"
 OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" bash "$INST2" --no-run 2>&1); RC=$?
+assert_ne "入口被非空目录占用时拒绝升级" "0" "$RC"
+assert_eq "冲突目录中已有内容不变" "user data" "$(cat "$PREFIX/bin/vp/occupant")"
+assert_eq "冲突目录不触发切换" "versions/1.0.0" "$(readlink "$LIB/current")"
+mv "$PREFIX/bin/vp" "$WORK/occupant-dir" || exit 1
+mv "$WORK/original-vp" "$PREFIX/bin/vp" || exit 1
+
+# 在 current 切换之后写 previous 时失败一次。保留失败点的真实链接目标，
+# 后续恢复过程用正常 mv。安装和回滚都覆盖，分别测试无、有 previous。
+MV_STUB="$WORK/mv-stub"
+mkdir -p "$MV_STUB"
+cat > "$MV_STUB/mv" <<'EOF'
+#!/usr/bin/env bash
+if [[ ${!#} == "$FAIL_LIB/previous" && ! -e "$FAIL_MARKER" ]]; then
+  readlink "$FAIL_LIB/current" > "$FAIL_MARKER"
+  exit 1
+fi
+exec "$REAL_MV" "$@"
+EOF
+chmod +x "$MV_STUB/mv"
+REAL_MV=$(command -v mv)
+fail_previous_write() {
+  env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" \
+    REAL_MV="$REAL_MV" FAIL_LIB="$LIB" FAIL_MARKER="$WORK/$1" PATH="$MV_STUB:$PATH" \
+    bash "$INST2" "$2" 2>&1
+}
+OUT=$(fail_previous_write upgrade-mv --no-run); RC=$?
 assert_ne "切换中途失败退出码非0" "0" "$RC"
+assert_eq "升级中断确实发生在 current 切换后" "versions/1.0.1" "$(cat "$WORK/upgrade-mv")"
 assert_contains "切换中途失败明确报告" "$OUT" "切换到新版本失败"
-assert_eq "切换中途失败 current 恢复旧版" "versions/1.0.0" "$(readlink "$PREFIX/lib/vpsdazi/current")"
-rm -rf "$PREFIX/bin/vpsdazi"
+assert_eq "切换中途失败 current 恢复旧版" "versions/1.0.0" "$(readlink "$LIB/current")"
+if [ ! -e "$LIB/previous" ] && [ ! -L "$LIB/previous" ]; then
+  ok "切换失败不产生 previous"
+else bad "切换失败不产生 previous"; fi
+assert_eq "切换失败后旧命令仍能直接执行" "iThte VPS 1.0.0" "$("$PREFIX/bin/vp" --version)"
 OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" bash "$INST2" --no-run 2>&1); RC=$?
 assert_eq "排除故障后重跑升级成功" "0" "$RC"
-assert_eq "重跑后 current 是新版" "versions/1.0.1" "$(readlink "$PREFIX/lib/vpsdazi/current")"
-assert_eq "重跑后 previous 是旧版" "versions/1.0.0" "$(readlink "$PREFIX/lib/vpsdazi/previous")"
+assert_eq "重跑后 current 是新版" "versions/1.0.1" "$(readlink "$LIB/current")"
+assert_eq "重跑后 previous 是旧版" "versions/1.0.0" "$(readlink "$LIB/previous")"
+cp "$LIB/install-state" "$WORK/state-before-rollback" || exit 1
+OUT=$(fail_previous_write rollback-mv --rollback); RC=$?
+assert_ne "回滚中途故障退出码非0" "0" "$RC"
+assert_eq "回滚中断确实发生在 current 切换后" "versions/1.0.0" "$(cat "$WORK/rollback-mv")"
+assert_contains "回滚中途失败明确报告" "$OUT" "回滚切换失败"
+assert_eq "回滚中断后恢复 current" "versions/1.0.1" "$(readlink "$LIB/current")"
+assert_eq "回滚中断后恢复 previous" "versions/1.0.0" "$(readlink "$LIB/previous")"
+assert_eq "回滚中断后直接执行命令仍为新版" "iThte VPS 1.0.1" "$("$PREFIX/bin/vp" --version)"
+if cmp -s "$LIB/install-state" "$WORK/state-before-rollback"; then
+  ok "回滚中断后版本登记未改"
+else bad "回滚中断后版本登记未改"; fi
 
 # A3 安装锁占用：第二安装器被拒，不并发改 current
-( exec 9>"$PREFIX/lib/vpsdazi/.install.lock"; flock -n 9; sleep 3 ) &
-LOCK_PID=$!
-sleep 1
-OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" bash "$INST2" --no-run 2>&1); RC=$?
+exec 9>"$LIB/.install.lock" || exit 1
+flock -n 9 || exit 1
+OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" timeout 20 bash "$INST2" --no-run 9>&- 2>&1); RC=$?
 assert_ne "安装锁占用退出码非0" "0" "$RC"
 assert_contains "安装锁占用明确拒绝" "$OUT" "另一安装正在进行"
-assert_eq "安装锁占用 current 不变" "versions/1.0.1" "$(readlink "$PREFIX/lib/vpsdazi/current")"
-wait "$LOCK_PID" 2>/dev/null || true
+assert_eq "安装锁占用 current 不变" "versions/1.0.1" "$(readlink "$LIB/current")"
+OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_INSTALL_PREFIX="$PREFIX" timeout 20 bash "$INST2" --rollback 9>&- 2>&1); RC=$?
+exec 9>&-
+assert_ne "安装锁占用时拒绝回滚" "0" "$RC"
+assert_contains "安装锁占用时回滚报告原因" "$OUT" "另一安装正在进行"
+assert_eq "安装锁占用回滚 current 不变" "versions/1.0.1" "$(readlink "$LIB/current")"
+assert_eq "安装锁占用回滚 previous 不变" "versions/1.0.0" "$(readlink "$LIB/previous")"
 
 # A4 外部改配置（篡改 current 内容）后同版本重跑：检出不一致并修复，
 # 不冒充「已是当前版本」
-echo "externally-modified" >> "$PREFIX/lib/vpsdazi/current/README.md"
+echo "externally-modified" >> "$LIB/current/README.md"
 OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_SOURCE_DIR="$SRC2" VPSDAZI_INSTALL_PREFIX="$PREFIX" bash "$INST2" --no-run 2>&1); RC=$?
 assert_eq "外部篡改后重跑修复成功" "0" "$RC"
 assert_contains "外部篡改检出不一致" "$OUT" "同版本内容不一致"
 case "$OUT" in *"已是当前版本"*) bad "外部篡改不冒充已是当前版本" ;; *) ok "外部篡改不冒充已是当前版本" ;; esac
-if grep -q "externally-modified" "$PREFIX/lib/vpsdazi/current/README.md"; then
+if grep -q "externally-modified" "$LIB/current/README.md"; then
   bad "修复后 current 无外部篡改内容"
 else
   ok "修复后 current 无外部篡改内容"
 fi
+assert_eq "修复后旧版保持原路径" "versions/1.0.1" "$(readlink "$LIB/previous")"
+if grep -q "externally-modified" "$LIB/previous/README.md"; then
+  ok "修复未覆盖受损旧目录"
+else bad "修复未覆盖受损旧目录"; fi
+REPAIRED=$(readlink "$LIB/current")
+OUT=$(env VPSDAZI_TEST_MODE=1 VPSDAZI_INSTALL_PREFIX="$PREFIX" bash "$INST2" --rollback 2>&1); RC=$?
+assert_ne "拒绝回滚到损坏目录" "0" "$RC"
+assert_contains "损坏回滚点报告校验失败" "$OUT" "完整性校验没过"
+assert_eq "损坏回滚点不会替换修复版" "$REPAIRED" "$(readlink "$LIB/current")"
+assert_eq "拒绝损坏回滚后命令可直接执行" "iThte VPS 1.0.1" "$("$PREFIX/bin/vp" --version)"
+unset VPSDAZI_STATE_DIR
 
 # ---------- 九步故障注入（结果判定层） ----------
 # 每步三类注入：命令失败(rc=1)、中断(rc=130)、假成功(rc=0 但状态
@@ -396,20 +459,20 @@ SAFE_OUT=$(FAKE_SYSTEMD_STATE="$WORK/systemd-state" PATH="$SAFE_BIN:$PATH" bash 
   _exec_safety_boot_maybe_remove() { return 0; }
   state_file="$VPSDAZI_STATE_DIR/ssh-restore-port.state"
   deadline=$(( $(date +%s) + 600 ))
-  printf "unit=vpsdazi-test.timer-x\ndeadline_epoch=%s\nrestore_cmd=true\n" "$deadline" > "$state_file"
+  printf "unit=ithte-vps-ssh-restore-test-x\ndeadline_epoch=%s\nrestore_cmd=true\n" "$deadline" > "$state_file"
   # 遗留安全网还在倒计时 + 非交互：阻断叠加新改动，状态保留
-  printf "active\n" > "$FAKE_SYSTEMD_STATE/vpsdazi-test.timer-x.timer"
+  printf "active\n" > "$FAKE_SYSTEMD_STATE/ithte-vps-ssh-restore-test-x.timer"
   _exec_leftover_safety_check ssh-port "$state_file" 改端口 </dev/null >/dev/null 2>&1
   echo "leftover_active_rc=$? state=$([ -f "$state_file" ] && echo kept || echo gone) step=${_EXEC_STEP_STATE:-}"
   # timer inactive：state 存在即待恢复，非交互仍阻断且不删 state
-  printf "inactive\n" > "$FAKE_SYSTEMD_STATE/vpsdazi-test.timer-x.timer"
+  printf "inactive\n" > "$FAKE_SYSTEMD_STATE/ithte-vps-ssh-restore-test-x.timer"
   _exec_leftover_safety_check ssh-port "$state_file" 改端口 </dev/null >/dev/null 2>&1
   echo "leftover_stale_rc=$? state=$([ -f "$state_file" ] && echo kept || echo gone)"
   # 安全网已触发后取消：来不及，拒绝假装取消，状态保留
-  printf "unit=vpsdazi-test.timer-y\ndeadline_epoch=%s\nrestore_cmd=true\n" "$deadline" > "$state_file"
-  touch "$state_file.vpsdazi-test.timer-y.fired"
-  printf "inactive\n" > "$FAKE_SYSTEMD_STATE/vpsdazi-test.timer-y.timer"
-  _exec_ssh_timer_set ssh-port "vpsdazi-test.timer-y"
+  printf "unit=ithte-vps-ssh-restore-test-y\ndeadline_epoch=%s\nrestore_cmd=true\n" "$deadline" > "$state_file"
+  touch "$state_file.ithte-vps-ssh-restore-test-y.fired"
+  printf "inactive\n" > "$FAKE_SYSTEMD_STATE/ithte-vps-ssh-restore-test-y.timer"
+  _exec_ssh_timer_set ssh-port "ithte-vps-ssh-restore-test-y"
   _exec_ssh_safety_net_cancel ssh-port >/dev/null 2>&1
   echo "cancel_fired_rc=$? state=$([ -f "$state_file" ] && echo kept || echo gone) unverified=${_EXEC_SAFETY_NET_UNVERIFIED:-}"
   # 安全网状态写到软链接路径拒绝（不写穿）
@@ -429,7 +492,10 @@ cat > "$C1_BIN/systemctl" <<'EOF'
 #!/bin/sh
 case "$1" in
   is-active) f="$FAKE_SYSTEMD_STATE/$2"; if [ -f "$f" ]; then cat "$f"; else echo inactive; fi ;;
-  stop) [ -f "$FAKE_SYSTEMD_STATE/fail-stop" ] && exit 1; rm -f "$FAKE_SYSTEMD_STATE/$2" ;;
+  stop)
+    echo "$2" >> "$FAKE_SYSTEMD_STATE/stops"
+    [ -f "$FAKE_SYSTEMD_STATE/fail-stop" ] && exit 1
+    rm -f "$FAKE_SYSTEMD_STATE/$2" ;;
   *) echo ok ;;
 esac
 exit 0
@@ -473,8 +539,14 @@ C1_OUT=$(FAKE_SYSTEMD_STATE="$WORK/systemd-state" PATH="$C1_BIN:$PATH" bash -c '
   _exec_safety_boot_maybe_remove() { return 0; }
   # 取消安全网时 systemctl stop 失败：状态保留，不假装已取消
   state_file="$VPSDAZI_STATE_DIR/ssh-restore-port.state"
-  printf "unit=vpsdazi-test-c1\ndeadline_epoch=%s\nrestore_cmd=true\n" "$(( $(date +%s) + 600 ))" > "$state_file"
-  printf "active\n" > "$FAKE_SYSTEMD_STATE/vpsdazi-test-c1.timer"
+  # 上游的 timer 即使指向同类恢复任务也不归本项目管理。
+  printf "unit=vpsdazi-ssh-restore-test-c1\ndeadline_epoch=%s\nrestore_cmd=true\n" "$(( $(date +%s) + 600 ))" > "$state_file"
+  printf "active\n" > "$FAKE_SYSTEMD_STATE/vpsdazi-ssh-restore-test-c1.timer"
+  _exec_safety_cancel_state "$state_file" >/dev/null 2>&1
+  echo "foreign_rc=$? state=$([ -f "$state_file" ] && echo kept || echo gone) timer=$(cat "$FAKE_SYSTEMD_STATE/vpsdazi-ssh-restore-test-c1.timer")"
+  [ ! -e "$FAKE_SYSTEMD_STATE/stops" ] && echo foreign_stop=none
+  printf "unit=ithte-vps-ssh-restore-test-c1\ndeadline_epoch=%s\nrestore_cmd=true\n" "$(( $(date +%s) + 600 ))" > "$state_file"
+  printf "active\n" > "$FAKE_SYSTEMD_STATE/ithte-vps-ssh-restore-test-c1.timer"
   touch "$FAKE_SYSTEMD_STATE/fail-stop"
   _exec_safety_cancel_state "$state_file" >/dev/null 2>&1
   echo "cancel_stop_fail_rc=$? state=$([ -f "$state_file" ] && echo kept || echo gone)"
@@ -508,6 +580,8 @@ C1_OUT=$(FAKE_SYSTEMD_STATE="$WORK/systemd-state" PATH="$C1_BIN:$PATH" bash -c '
   echo "ak_symlink_rc=$?"
 ')
 assert_contains "C1 取消安全网 stop 失败状态保留" "$C1_OUT" "cancel_stop_fail_rc=1 state=kept"
+assert_contains "C1 拒绝取消上游安全网并保留状态" "$C1_OUT" "foreign_rc=1 state=kept timer=active"
+assert_contains "C1 不向上游 timer 发 stop" "$C1_OUT" "foreign_stop=none"
 assert_contains "C1 取消安全网成功删状态" "$C1_OUT" "cancel_ok_rc=0 state=gone"
 assert_contains "C1 UFW 删规则失败如实报" "$C1_OUT" "ufw_delete_fail_rc=1 rules=2"
 assert_contains "C1 UFW 删规则成功双栈净" "$C1_OUT" "ufw_delete_ok_rc=0 rules=0"

@@ -1,8 +1,5 @@
 #!/bin/bash
-# VPS 搭子 vpsdazi：让新手像有个老手在旁边，轻松把 VPS 配好、用好、管好。
-# 6.0.0 正式版：新机初始化（一条龙）真正执行（先备份、后验证、失败回滚），
-# VPS 常用脚本大合集：常用工具与八大分类，选编号直接运行；
-# VPS 日常运维命令集：中文菜单调用系统原生命令做日常管理。
+# iThte VPS 共用入口。bin/vp 打开独立菜单，内部兼容入口保留上游菜单。
 # 普通查看不要求 root；执行修改需要 root 和交互终端，危险操作单独确认。
 set -u
 # 固定 PATH 防劫持，清理危险环境变量
@@ -10,41 +7,36 @@ PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
 unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV CDPATH GLOBIGNORE IFS TMPDIR
 
-VPSDAZI_VERSION="7.0.7"
-# 找到程序所在目录，支持从仓库直接运行和安装后运行
-# 一行安装后命令是软链接，先解析真实路径再找程序目录
-SELF="$0"
-if command -v readlink >/dev/null 2>&1; then
-  RESOLVED=$(readlink -f "$0" 2>/dev/null || echo "$0")
-  [ -n "$RESOLVED" ] && SELF="$RESOLVED"
-fi
-SCRIPT_DIR=$(cd "$(dirname "$SELF")" && pwd)
-if [ -d "$SCRIPT_DIR/../core" ]; then
-  VPSDAZI_HOME=$(cd "$SCRIPT_DIR/.." && pwd)
-elif [ -d "/usr/local/lib/vpsdazi/current/core" ]; then
-  VPSDAZI_HOME="/usr/local/lib/vpsdazi/current"
-elif [ -d "$HOME/.local/lib/vpsdazi/current/core" ]; then
-  VPSDAZI_HOME="$HOME/.local/lib/vpsdazi/current"
-elif [ -d "/usr/local/lib/vpsdazi/core" ]; then
-  VPSDAZI_HOME="/usr/local/lib/vpsdazi"
-elif [ -d "$HOME/.local/lib/vpsdazi/core" ]; then
-  VPSDAZI_HOME="$HOME/.local/lib/vpsdazi"
-else
-  VPSDAZI_HOME="$SCRIPT_DIR"
-fi
+VPSDAZI_VERSION="1.0.0"
+# 从真实入口定位当前版本，不借用其他安装的模块。
+SELF=$(readlink -e -- "$0") || exit 2
+VPSDAZI_HOME=$(cd -P -- "$(dirname -- "$SELF")/.." && pwd -P) || exit 2
 export VPSDAZI_HOME VPSDAZI_VERSION
-
-# Version query never sources mutable modules.
-case "${1:-}" in --version|-V|version) printf 'vpsdazi %s\n' "$VPSDAZI_VERSION"; exit 0 ;; esac
-# Installed programs never accept test overrides.
-case "$VPSDAZI_HOME" in */lib/vpsdazi/versions/*|*/lib/vpsdazi/current) unset VPSDAZI_TEST_MODE VPSDAZI_SYSROOT VPSDAZI_FIXTURE_DIR VPSDAZI_STATE_DIR ;; esac
+VP_INSTALL_PREFIX=""
+case "$VPSDAZI_HOME" in
+  */lib/ithte-vps/versions/*)
+    VP_INSTALL_PREFIX=${VPSDAZI_HOME%/lib/ithte-vps/versions/*}
+    unset VPSDAZI_TEST_MODE VPSDAZI_SYSROOT VPSDAZI_FIXTURE_DIR VPSDAZI_STATE_DIR \
+      VPSDAZI_INSTALL_PREFIX VPSDAZI_SOURCE_DIR VPSDAZI_TARBALL_URL VPSDAZI_SKIP_DANGER_CONFIRM
+    ;;
+esac
+# 版本查询不加载模块。
+case "${1:-}" in
+  --version|-V|version) printf 'iThte VPS %s\n' "$VPSDAZI_VERSION"; exit 0 ;;
+  --ithte-vps)
+    case "${2:-}" in --version|-V|version) printf 'iThte VPS %s\n' "$VPSDAZI_VERSION"; exit 0 ;; esac ;;
+esac
+if [[ ! -d $VPSDAZI_HOME/core || ! -f $VPSDAZI_HOME/core/release.sh ]]; then
+  echo '程序模块缺失，请从 ithtelab/ithte-vps 重新安装。' >&2
+  exit 2
+fi
 if [ "${VPSDAZI_TEST_MODE:-}" != 1 ]; then
   unset CATALOG_FILE LOCKS_FILE
   if [ "$(id -u)" = 0 ]; then
     # 程序文件 other 可写拒绝；组写仅 gid 50（Debian staff 组，老系统可能无此组名，用数字）放行
-    _bad=$(find "$VPSDAZI_HOME/bin" "$VPSDAZI_HOME/core" "$VPSDAZI_HOME/catalog" \( -type l -o ! -user root -o -perm /002 \) -print -quit 2>/dev/null) || exit 2
+    _bad=$(find "$VPSDAZI_HOME/bin" "$VPSDAZI_HOME/core" "$VPSDAZI_HOME/catalog" "$VPSDAZI_HOME/scripts" \( -type l -o ! -user root -o -perm /002 \) -print -quit 2>/dev/null) || exit 2
     if [ -z "$_bad" ]; then
-      _bad=$(find "$VPSDAZI_HOME/bin" "$VPSDAZI_HOME/core" "$VPSDAZI_HOME/catalog" -perm /020 ! -group 50 -print -quit 2>/dev/null) || exit 2
+      _bad=$(find "$VPSDAZI_HOME/bin" "$VPSDAZI_HOME/core" "$VPSDAZI_HOME/catalog" "$VPSDAZI_HOME/scripts" -perm /020 ! -group 50 -print -quit 2>/dev/null) || exit 2
     fi
     if [ -n "$_bad" ] || [ "$(stat -c %u "$VPSDAZI_HOME")" != 0 ] || [ -n "$(find "$VPSDAZI_HOME" -maxdepth 0 -perm /002 -print)" ] || { [ -n "$(find "$VPSDAZI_HOME" -maxdepth 0 -perm /020 -print)" ] && [ "$(stat -c %g "$VPSDAZI_HOME")" != 50 ]; }; then
       echo '拒绝以 root 运行：程序目录或模块不受 root 独占控制。请核验发行包并安装到系统目录。' >&2; exit 2
@@ -78,29 +70,34 @@ fi
 # shellcheck source=core/tools-library.sh
 . "$VPSDAZI_HOME/core/tools-library.sh"
 
+# shellcheck source=core/release.sh
+. "$VPSDAZI_HOME/core/release.sh"
+
 # 生产环境清危险开关：外部环境不得跳过危险确认/改 acme 目录
 if [ "${VPSDAZI_TEST_MODE:-}" != "1" ]; then unset VPSDAZI_SKIP_DANGER_CONFIRM ACME_HOME; fi
 usage() {
   cat <<'EOF'
-VPS 搭子 · VPS 新机一条龙优化，VPS 常用脚本大合集，VPS 日常运维命令集
-  vpsdazi                 打开中文菜单
-  vpsdazi check --plan    只看本机优化方案
-  vpsdazi check           逐项优化（交互、需 root）
-  vpsdazi toolbox         查看常用工具与八类目录
-  vpsdazi commands        打开VPS 日常运维命令集（需 root）
-  vpsdazi toolbox 11-18   查看分类（含常用精选的快捷编号）
-  vpsdazi toolbox 20|21   候选库/高风险说明（仅命令行，不进交互菜单）
-  vpsdazi toolbox search <词>  按词搜索工具（菜单按 S）
-  vpsdazi toolbox detail <工具ID> / fav / recent  说明卡/收藏/最近使用（菜单按 F 或 R）
-  vpsdazi run <ID>        启动工具（同一安全门禁）
-  vpsdazi status          只读状态
-  vpsdazi doctor          程序自检
-  vpsdazi history         查看/恢复备份（交互终端真恢复，--raw 只读）
-  vpsdazi diagnose <类型> 按症状排查（slow|disk|panel|line|ssh|ipv6|reboot|oom）
-  vpsdazi wizard <new|network|xui> 任务向导（仅命令行，不进交互菜单；逐步确认，可跳过）
-  vpsdazi update --check  查看发行入口（打开菜单时每天联网查一次新版、只提示不自动更新，VPSDAZI_NO_UPDATE_CHECK=1 可关）
-  vpsdazi uninstall       卸载 VPS 搭子（需 root，交互确认）
-  vpsdazi --version       版本
+iThte VPS · 新机初始化，VPS 常用脚本大合集，VPS 日常运维命令集
+  vp                 打开中文菜单
+  vp check --plan    只看本机优化方案
+  vp check           逐项优化（交互、需 root）
+  vp toolbox         查看常用工具与八类目录
+  vp commands        打开VPS 日常运维命令集（需 root）
+  vp toolbox 11-18   查看分类（含常用精选的快捷编号）
+  vp toolbox 20|21   候选库/高风险说明（仅命令行，不进交互菜单）
+  vp toolbox search <词>  按词搜索工具（菜单按 S）
+  vp toolbox detail <工具ID> / fav / recent  说明卡/收藏/最近使用（菜单按 F 或 R）
+  vp run <ID>        启动工具（同一安全门禁）
+  vp status          只读状态
+  vp doctor          程序自检
+  vp history         查看/恢复备份（交互终端真恢复，--raw 只读）
+  vp diagnose <类型> 按症状排查（slow|disk|panel|line|ssh|ipv6|reboot|oom）
+  vp wizard <new|network|xui> 任务向导（仅命令行，不进交互菜单；逐步确认，可跳过）
+  vp update --check  检查独立发行版本
+  vp update          确认后安装新版本
+  vp rollback        离线回退到上一版
+  vp uninstall       卸载程序，保留配置与备份
+  vp --version       版本
 SSH/UFW 等高风险修改会逐步确认并带安全网；未确认状态会暂停后续危险操作。
 EOF
 }
@@ -261,50 +258,18 @@ menu_toolbox() {
   done
 }
 
-cmd_rollback() {
-  local lib_dir="" prev_rel="" prev_name="" manifest=""
-  case "$VPSDAZI_HOME" in
-    */lib/vpsdazi/current) lib_dir="${VPSDAZI_HOME%/current}" ;;
-    */lib/vpsdazi/versions/*) lib_dir="${VPSDAZI_HOME%/versions/*}" ;;
-    */lib/vpsdazi) lib_dir="$VPSDAZI_HOME" ;;
-  esac
-  if [ -z "$lib_dir" ]; then
-    echo "当前是从源码目录运行（$VPSDAZI_HOME），不是安装版，没有上一版本可回滚。安装版更新后，上一版本保留在安装目录的 previous，敲 vpsdazi rollback 查看是否可回滚。"
-    return 2
-  fi
-  if [ ! -L "$lib_dir/previous" ]; then
-    echo "没有可回滚的上一版本（$lib_dir/previous 不存在）。首次安装或首次从无版本目录的旧版升级后没有回滚点；正常更新一次后，旧版会保留为上一版本。"
-    echo "程序本身有问题时，重跑一行安装命令重新安装修复（安装器会校验完整性）。"
-    return 2
-  fi
-  prev_rel=$(readlink "$lib_dir/previous" 2>/dev/null || echo "")
-  case "$prev_rel" in
-    versions/*) prev_name=$(basename "$prev_rel") ;;
-    "$lib_dir"/versions/*) prev_name=$(basename "$prev_rel"); prev_rel="versions/$prev_name" ;;
-    *) echo "上一版本链接指向不认识的位置（${prev_rel:-无法读取}），拒绝自动回滚，没有改动任何文件。请重跑一行安装命令修复，或请管理员核对 $lib_dir/previous。"; return 2 ;;
-  esac
-  manifest="$lib_dir/manifests/$prev_name.manifest"
-  if [ ! -f "$lib_dir/$prev_rel/bin/vpsdazi" ]; then
-    echo "上一版本目录不完整（缺 $prev_rel/bin/vpsdazi），拒绝自动回滚，没有改动任何文件。请重跑一行安装命令修复。"
-    return 2
-  fi
-  if [ ! -f "$manifest" ]; then
-    echo "上一版本是 $prev_name，但没有登记的校验清单，无法核对完整性，拒绝自动回滚，没有改动任何文件。"
-    echo "这通常是首次从旧版升级、且旧版内容对不上安装器内置清单的那一次升级：那一次不可自动回滚。重跑一行安装命令可修复当前版本；之后正常更新会登记清单，后续回滚可用。"
-    return 2
-  fi
-  echo "上一版本 $prev_name 已保留且有登记校验清单，可以回滚。回滚前安装器会按清单校验旧版完整性并自检，校验不过拒绝切换；切换后自检失败自动切回当前版本。"
-  echo "执行回滚：bash install.sh --rollback（install.sh 用你当初安装的那份，或重新下载一行安装入口后加 --rollback）"
-  echo "注意：回滚只换程序版本，不回滚已改的系统配置；续跑进度格式不兼容时安装器会拒绝切换并保留进度。"
-  return 0
-}
-
 cmd_doctor() {
-  echo "== vpsdazi 自检（只读）=="
+  echo "== iThte VPS 自检（只读）=="
   echo "版本：$VPSDAZI_VERSION"
   echo "程序目录：$VPSDAZI_HOME"
+  if [[ -n $VP_INSTALL_PREFIX ]]; then
+    echo "命令入口：$VP_INSTALL_PREFIX/bin/vp"
+    echo '更新来源：https://github.com/ithtelab/ithte-vps'
+  else
+    echo '当前从源码运行。'
+  fi
   local f
-  for f in bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh core/tools-runtime.sh core/tools-terminal.sh core/tools-docker-cli.sh core/tools-containers.sh core/tools-library.sh core/vp.sh bin/vp catalog/tools.tsv catalog/locks.tsv; do
+  for f in bin/vpsdazi core/detect.sh core/state.sh core/rules.sh core/diagnostics.sh core/exec.sh core/toolbox.sh core/ui.sh core/commands.sh core/tools-runtime.sh core/tools-terminal.sh core/tools-docker-cli.sh core/tools-containers.sh core/tools-library.sh core/vp.sh core/release.sh scripts/install-engine.sh bin/vp catalog/tools.tsv catalog/locks.tsv; do
     if [ -f "$VPSDAZI_HOME/$f" ]; then echo "  文件 $f：存在"; else echo "  文件 $f：缺失（安装不完整，重跑一行安装修复）"; fi
   done
   echo "状态目录：$(state_dir)"
@@ -315,14 +280,14 @@ cmd_doctor() {
     case "$_ls" in ''|*[!0-9]*) continue ;; esac
     _log_bytes=$((_log_bytes + _ls))
   done
-  echo "搭子自身日志：约 $((_log_bytes / 1024)) KB（history 上限 2 MB、apt 等日志每个上限 1 MB、logs 里最多留 20 个，打开菜单时自动封顶，只保留最近一段；配置备份不自动删）"
+  echo "程序日志：约 $((_log_bytes / 1024)) KB（history 上限 2 MB、apt 等日志每个上限 1 MB、logs 里最多留 20 个，打开菜单时自动封顶，只保留最近一段；配置备份不自动删）"
   _bdir="$(state_dir)/backups"
   if [ -d "$_bdir" ]; then
     _bcount=$(find "$_bdir" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -c . || true)
     _bsize=$(du -sm "$_bdir" 2>/dev/null | awk '{print $1}')
     echo "配置备份：${_bcount:-0} 份，占用约 ${_bsize:-未知} MB（$_bdir）"
     if [ "${_bcount:-0}" -gt 20 ] 2>/dev/null || { [ -n "${_bsize:-}" ] && [ "$_bsize" -gt 100 ] 2>/dev/null; }; then
-      echo "提示：备份偏多/偏大。搭子不会自动删；敲 vpsdazi history 可手动清理旧备份（保留最近 10 份，绝不删最近一份恢复点）。"
+      echo "提示：备份偏多/偏大。程序不会自动删；敲 vp history 可手动清理旧备份（保留最近 10 份，绝不删最近一份恢复点）。"
     fi
   else
     echo "配置备份：暂无（$_bdir）"
@@ -332,12 +297,12 @@ cmd_doctor() {
     [ -f "$_sf" ] || continue
     _ssh_any=1
     _unit=$(sed -n 's/^unit=//p' "$_sf" | head -n1)
-    echo "SSH 自动恢复待恢复（定时器 ${_unit:-未知}；状态文件在即按待恢复处理，不要只停 timer。确认能登录后运行 vpsdazi history 选 7 由程序取消；已自动恢复的，选 7 会复检原配置与原端口监听，通过后清理残留状态）"
+    echo "SSH 自动恢复待恢复（定时器 ${_unit:-未知}；状态文件在即按待恢复处理，不要只停 timer。确认能登录后运行 vp history 选 7 由程序取消；已自动恢复的，选 7 会复检原配置与原端口监听，通过后清理残留状态）"
   done
   [ "$_ssh_any" -eq 1 ] || echo "SSH 自动恢复：无待触发"
   if [ -f "$(state_dir)/ufw-disable.state" ]; then
     _unit=$(sed -n 's/^unit=//p' "$(state_dir)/ufw-disable.state" | head -n1)
-    echo "UFW 自动关闭待恢复（10 分钟安全网，定时器 ${_unit:-未知}；状态文件在即按待恢复处理，不要只停 timer。确认能登录后运行 vpsdazi history 选 7 由程序取消，或重新运行一条龙由程序取消）"
+    echo "UFW 自动关闭待恢复（10 分钟安全网，定时器 ${_unit:-未知}；状态文件在即按待恢复处理，不要只停 timer。确认能登录后运行 vp history 选 7 由程序取消，或重新运行一条龙由程序取消）"
   else
     echo "UFW 自动关闭：无待触发"
   fi
@@ -362,7 +327,7 @@ cmd_doctor() {
     if ( exec 9<>"$(state_dir)/.mutation.lock" && flock -n 9 ) 2>/dev/null; then
       _lock_state="空闲（flock 探测可抢）"
     else
-      _lock_state="被持有（flock 探测抢不到，另一个 vpsdazi 正在改系统），并发修改会被拒绝"
+      _lock_state="被持有（flock 探测抢不到，另一个 vp 正在改系统），并发修改会被拒绝"
     fi
   fi
   echo "修改锁：$_lock_state（实际机制 flock 优先、无 flock 时 mkdir 锁）"
@@ -374,7 +339,7 @@ cmd_doctor() {
   for _kh in /home/*; do [ -d "$_kh" ] && _khomes="$_khomes $_kh"; done
   local _seen_kd=""
   for _kh in $_khomes; do
-    for _kd in "$_kh"/vpsdazi-key-*; do
+    for _kd in "$_kh"/ithte-vps-key-*; do
       [ -d "$_kd" ] || continue
       case " $_seen_kd " in *" $_kd "*) continue ;; esac
       _seen_kd="$_seen_kd $_kd"
@@ -387,7 +352,7 @@ cmd_doctor() {
     _exec_entry_invariant_check "$(_d D_SSH_PORTS unknown)"; _ufw_ssh_rc=$?
     if [ "$_ufw_ssh_rc" -eq 1 ]; then
       if declare -F _exec_print_danger >/dev/null 2>&1; then
-        _exec_print_danger "SSH 入口状态：封死。严重警告：UFW 已启用，但当前 SSH 端口 ${_EXEC_UFW_SSH_DANGER} 没有有效放行（或被 DENY/REJECT 遮蔽），新连接会被防火墙拦住，有失联风险。不要关当前窗口，先在当前窗口执行 ufw allow ${_EXEC_UFW_SSH_DANGER%%,*}/tcp 并用 ufw status numbered 核对 ALLOW 行，再另开终端验证能登录。doctor 只读不改系统；运行 vpsdazi 首页按 f 可一键补放行。" 0
+        _exec_print_danger "SSH 入口状态：封死。严重警告：UFW 已启用，但当前 SSH 端口 ${_EXEC_UFW_SSH_DANGER} 没有有效放行（或被 DENY/REJECT 遮蔽），新连接会被防火墙拦住，有失联风险。不要关当前窗口，先在当前窗口执行 ufw allow ${_EXEC_UFW_SSH_DANGER%%,*}/tcp 并用 ufw status numbered 核对 ALLOW 行，再另开终端验证能登录。doctor 只读不改系统；另开终端核对 SSH 放行规则。" 0
       else
         echo "SSH 入口状态：封死。严重警告：UFW 已启用，但当前 SSH 端口 ${_EXEC_UFW_SSH_DANGER} 没有有效放行，新连接会被拦，有失联风险。不要关当前窗口，先 ufw allow ${_EXEC_UFW_SSH_DANGER%%,*}/tcp 再另开终端验证。"
       fi
@@ -402,185 +367,6 @@ cmd_doctor() {
   fi
   echo "系统：$(uname -srm 2>/dev/null || echo 无法确认)"
   echo "自检完成：以上只读，没有改动。"
-}
-
-# 安全网倒计时检查：输出正在倒计时的 unit 名，无则输出空。
-_uninstall_safety_unit() { # $1=状态目录；有任一安全网状态即输出标识
-  local _sf _unit
-  for _sf in "$1"/ssh-restore-*.state "$1/ufw-disable.state" "$1/ufw-ipv6-guard.state"; do
-    [ -f "$_sf" ] || [ -L "$_sf" ] || continue
-    _unit=$(sed -n 's/^unit=//p' "$_sf" 2>/dev/null | head -n1)
-    # state 存在即待恢复：timer inactive/查不到/deadline 过期都
-    # 不放行卸载，删状态与开机检查会让待恢复彻底失联。
-    printf '%s\n' "${_unit:-$(basename "$_sf")}"
-    return 0
-  done
-  return 0
-}
-
-# 释放卸载时抢的全局修改锁（靠动态作用域读 cmd_uninstall 的 local）。
-# 锁文件在状态目录里：取消卸载且状态目录是抢锁时新建的，顺手清掉
-# 锁文件和空目录，取消不留残留；本来就有的状态目录不动。
-_uninstall_release_lock() {
-  [ "${_lock_owned:-0}" = "1" ] || return 0
-  state_mutation_unlock
-  _lock_owned=0
-  if [ "${_state_existed:-1}" = "0" ] && [ -n "${state:-}" ]; then
-    rm -f "$state/.mutation.lock" 2>/dev/null
-    rmdir "$state" 2>/dev/null || true
-  fi
-}
-_uninstall_refuse_safety() { # $1=待恢复安全网标识
-  echo "拒绝卸载：还有安全网待恢复（$1）。状态文件在即按待恢复处理，timer 没在倒计时或已过恢复时刻也不例外；删掉状态和开机检查会让自动恢复失联。"
-  echo "先确认能正常登录，运行 vpsdazi history 选 7 由程序取消安全网，或等它自动恢复完并核对配置，再卸载。不要只停 timer。"
-}
-cmd_uninstall() {
-  # 卸载：只删搭子自己的安装目录、命令入口、状态/日志/备份，删干净。
-  # 系统配置改动（防火墙、SSH、时区、日志上限、Fail2ban、Swap、BBR、
-  # 已装软件包和工具）不回滚——卸载前明说，免得以为删了程序配置也还原。
-  # 必须 root：CLI 直达卸载同样过门禁，不能靠菜单入口才拦（测试模式放行）。
-  if [ "${VPSDAZI_TEST_MODE:-}" != "1" ] && [ "$EUID" -ne 0 ]; then
-    echo "[错误] 必须以 root 用户运行此脚本！请先执行 sudo -i" >&2
-    return 1
-  fi
-  local prefix="" lib_dir="" bin_link="" state="" unit_file=""
-  local _lock_owned=0 _state_existed=1 _safety_unit=""
-  if [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_INSTALL_PREFIX:-}" ]; then
-    prefix="$VPSDAZI_INSTALL_PREFIX"
-  else
-    case "$VPSDAZI_HOME" in
-      */lib/vpsdazi/current) lib_dir="${VPSDAZI_HOME%/current}" ;;
-      */lib/vpsdazi/versions/*) lib_dir="${VPSDAZI_HOME%/versions/*}" ;;
-      */lib/vpsdazi) lib_dir="$VPSDAZI_HOME" ;;
-      *)
-        echo "当前是从源码目录运行（$VPSDAZI_HOME），不是安装版，没有可卸载的安装目录。"
-        echo "安装版在 /usr/local/lib/vpsdazi，命令入口 /usr/local/bin/vpsdazi；源码目录请手动删除。"
-        return 2 ;;
-    esac
-    prefix="${lib_dir%/lib/vpsdazi}"
-  fi
-  lib_dir="$prefix/lib/vpsdazi"
-  bin_link="$prefix/bin/vpsdazi"
-  state=$(state_dir)
-  unit_file="/etc/systemd/system/vpsdazi-safety-check.service"
-  if [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_SYSROOT:-}" ]; then
-    unit_file="${VPSDAZI_SYSROOT}$unit_file"
-  fi
-  # 安全校验：路径形状不对、是软链接、里面没有搭子程序，一律不删
-  case "$lib_dir" in
-    */lib/vpsdazi) ;;
-    *) echo "拒绝卸载：安装目录形状不对（$lib_dir），没有删除任何文件。"; return 2 ;;
-  esac
-  if [ -L "$lib_dir" ] || [ ! -f "$lib_dir/current/bin/vpsdazi" ]; then
-    echo "拒绝卸载：$lib_dir 不是完整的搭子安装目录（或为软链接），没有删除任何文件。"
-    echo "请管理员核对安装路径后手动处理。"
-    return 2
-  fi
-  if [ ! -t 0 ]; then
-    echo "卸载需要交互终端确认，当前不是交互终端，已拒绝。没有删除任何文件。"
-    return 2
-  fi
-  case "$state" in
-    */vpsdazi) ;;
-    *) echo "拒绝卸载：状态目录形状不对（$state），没有删除任何文件。"; return 2 ;;
-  esac
-  if [ -L "$state" ]; then
-    echo "拒绝卸载：状态目录是软链接（$state），没有删除任何文件，请管理员手动核对。"
-    return 2
-  fi
-  # 安全网待恢复时不卸载：删了状态和开机检查，自动恢复就没了
-  _safety_unit=$(_uninstall_safety_unit "$state")
-  if [ -n "$_safety_unit" ]; then
-    _uninstall_refuse_safety "$_safety_unit"
-    return 2
-  fi
-  # 全局修改锁防并发：另一个 vpsdazi 正在改系统时拒绝卸载，
-  # 不能边改边删程序和状态。锁抢不到/锁机制不可用一律不删。
-  # 本进程已持有锁（重入）时不重复抢、也不替调用方释放。
-  if ! declare -F state_mutation_lock >/dev/null 2>&1; then
-    echo "拒绝卸载：无法确认是否有另一个 vpsdazi 正在改系统（全局锁不可用），没有删除任何文件。"
-    return 2
-  fi
-  [ -d "$state" ] || _state_existed=0
-  if [ -z "${_MUTATION_LOCK_FD:-}${_MUTATION_LOCK_DIR:-}" ]; then
-    if ! state_mutation_lock; then
-      echo "拒绝卸载：另一个 vpsdazi 正在改这台机器，等它结束再卸载。没有删除任何文件。"
-      return 2
-    fi
-    _lock_owned=1
-  fi
-  # 抢锁后再复查：抢锁前窗口里可能刚起了安全网或安装目录被换掉
-  _safety_unit=$(_uninstall_safety_unit "$state")
-  if [ -n "$_safety_unit" ]; then
-    _uninstall_release_lock
-    _uninstall_refuse_safety "$_safety_unit"
-    return 2
-  fi
-  if [ -L "$lib_dir" ] || [ ! -f "$lib_dir/current/bin/vpsdazi" ]; then
-    _uninstall_release_lock
-    echo "拒绝卸载：$lib_dir 不是完整的搭子安装目录（或为软链接），没有删除任何文件。"
-    return 2
-  fi
-  if declare -F ui_title >/dev/null; then ui_title "卸载 VPS 搭子"; else echo "卸载 VPS 搭子"; fi
-  echo "  将删除（只删这几处，删干净不留残留）："
-  echo "    程序目录：$lib_dir"
-  echo "    命令入口：$bin_link（只删指向搭子的那个链接，指向别处的不动）"
-  [ -f "$unit_file" ] && echo "    开机检查服务：$unit_file"
-  echo "    状态、日志与配置备份：$state"
-  echo "  注意：配置备份也在上面这个状态目录里，会一并删掉，删了就不能"
-  echo "  再用搭子恢复旧配置。想留恢复点，先另开一个窗口把 $state/backups"
-  echo "  整个拷到别处，拷完再回来输入 y。"
-  echo "  不会动的东西：已经优化、安装的其他东西不会卸载，防火墙、SSH"
-  echo "  端口与登录方式、时区、日志上限、Fail2ban、Swap、BBR、已装的"
-  echo "  软件包和工具（包括面板和它自己的配置）都保持原样继续工作；"
-  echo "  你自己的文件、家目录里的临时私钥目录也不删，私钥下载好后请"
-  echo "  自己删掉那个目录。系统改动不会因为卸载自动还原。"
-  echo ""
-  if ! confirm_danger "确定卸载 VPS 搭子吗？删掉后敲 vpsdazi 就没这个命令了（重装跑一行安装即可）。"; then
-    _uninstall_release_lock
-    return 2
-  fi
-  local fail=0
-  # 先停开机检查服务，再删文件
-  if [ -f "$unit_file" ]; then
-    systemctl disable vpsdazi-safety-check.service >/dev/null 2>&1 || true
-    rm -f "$unit_file" || fail=1
-    systemctl daemon-reload >/dev/null 2>&1 || true
-  fi
-  # 命令入口只删指向搭子的软链接，不删别人的文件
-  if [ -L "$bin_link" ]; then
-    case "$(readlink "$bin_link" 2>/dev/null)" in
-      ../lib/vpsdazi/current/bin/vpsdazi|"$lib_dir"/current/bin/vpsdazi)
-        rm -f "$bin_link" || fail=1 ;;
-      *)
-        echo "提醒：命令入口 $bin_link 指向别处，不删除它，请手动核对。" ;;
-    esac
-  elif [ -e "$bin_link" ]; then
-    echo "提醒：命令入口 $bin_link 不是软链接，不删除它，请手动核对。"
-  fi
-  rm -rf "$lib_dir" || fail=1
-  # 验证删干净（状态目录最后删：全局锁文件在里面，删它之前
-  # 程序和入口已 gone，新进程起不来；锁 FD 一直持有到验证完）
-  echo ""
-  if [ ! -e "$lib_dir" ] && [ ! -L "$bin_link" ]; then
-    echo "已验证：程序目录和命令入口已删除。"
-  else
-    echo "警告：有残留没删掉（程序目录 $lib_dir / 命令入口 $bin_link），请手动检查。"
-    fail=1
-  fi
-  rm -rf "$state" || fail=1
-  if [ ! -e "$state" ]; then
-    echo "已验证：状态、日志与备份已删除。"
-  else
-    echo "警告：状态目录 $state 还在，请手动检查。"
-    fail=1
-  fi
-  # 锁文件已随状态目录删除，这里关 FD/清 mkdir 锁残留即可；
-  # _state_existed 置 1 防释放逻辑再去动已删目录。
-  _state_existed=1
-  _uninstall_release_lock
-  echo "已优化、安装的其他东西保持原样，没有卸载。再见，欢迎随时重装回来。"
-  [ "$fail" -eq 0 ]
 }
 
 menu_main() {
@@ -598,10 +384,8 @@ menu_main() {
     ui_clear; ui_home
     if [ "$_home_first" = "1" ]; then
       _home_first=0
-      # 首次三句话（只显示一次）+ 自更新检查一行提示（每天最多联网
-      # 一次、只提示不自动更新）；都显示在首页菜单下方，不额外暂停。
+      # 打开菜单不联网查询更新。
       if declare -F tool_first_use_intro >/dev/null 2>&1; then tool_first_use_intro || true; fi
-      if declare -F tool_self_update_notice >/dev/null 2>&1; then tool_self_update_notice || true; fi
     fi
     while true; do
       ui_prompt "请选择 [$(ui_home_choice_hint)]（回车不选）："
@@ -610,7 +394,7 @@ menu_main() {
       [ -z "$input" ] && continue
       case "$input" in
         u|U)
-          if cmd_uninstall; then return 0; fi
+          if vp_manage uninstall; then return 0; fi
           ui_pause; break ;;
         h|H) ui_home_detail; ui_pause; break ;;
         f|F)
@@ -638,13 +422,6 @@ menu_main() {
     done
   done
 }
-# 源码阶段无远程安装版。兼容入口也不能把用户引回上游安装器。
-cmd_update() {
-  echo "iThte VPS 源码版（基础版本 $VPSDAZI_VERSION）"
-  echo "https://github.com/ithtelab/ithte-vps"
-  echo "独立发行前请查看仓库变更，不会自动更新。"
-  [ "${1:-}" = '--check' ] || return 2
-}
 main() {
   local cmd="${1:-}"
   case "$cmd" in
@@ -654,7 +431,7 @@ main() {
       case "${2:-}" in
         --plan) ui_plan_preview ;;
         "") run_oneclick ;;
-        *) echo "用法：vpsdazi check [--plan]"; return 2 ;;
+        *) echo "用法：vp check [--plan]"; return 2 ;;
       esac
       ;;
     commands)
@@ -693,29 +470,26 @@ main() {
       tool_run "$@"
       ;;
     wizard) tool_wizard "${2:-}" ;;
-    diagnose) [ -n "${2:-}" ] || { echo "用法：vpsdazi diagnose <slow|disk|panel|line|ssh|ipv6|reboot|oom>"; return 2; }; diagnose "$2" ;;
+    diagnose) [ -n "${2:-}" ] || { echo "用法：vp diagnose <slow|disk|panel|line|ssh|ipv6|reboot|oom>"; return 2; }; diagnose "$2" ;;
     ports) ui_ports ;;
     report) ui_report ;;
     history)
       if [ "${2:-}" = "--raw" ] || ! { [ -t 0 ] && [ -t 1 ]; }; then ui_history --raw;
-      elif [ "${VPSDAZI_TEST_MODE:-}" != "1" ] && [ "$EUID" -ne 0 ]; then echo "[错误] history 恢复备份必须以 root 运行！请先执行 sudo -i（只看记录用 vpsdazi history --raw）" >&2; return 1;
+      elif [ "${VPSDAZI_TEST_MODE:-}" != "1" ] && [ "$EUID" -ne 0 ]; then echo "[错误] history 恢复备份必须以 root 运行！请先执行 sudo -i（只看记录用 vp history --raw）" >&2; return 1;
       else ui_history_menu; fi ;;
-    update) cmd_update "${2:-}" ;;
-    rollback) cmd_rollback ;;
+    update|rollback|uninstall) vp_manage "$@" ;;
     doctor) cmd_doctor ;;
-    uninstall) cmd_uninstall ;;
     --help|-h|help) usage ;;
-    --version|-V|version) echo "vpsdazi $VPSDAZI_VERSION" ;;
+    --version|-V|version) echo "iThte VPS $VPSDAZI_VERSION" ;;
     *) echo "不认识的命令：$cmd"; echo ""; usage; return 2 ;;
   esac
 }
 
 VP_SOURCE_MODE=0
-TOOL_PROGRAM=vpsdazi
+TOOL_PROGRAM=vp
 if [[ ${1:-} == --ithte-vps ]]; then
   shift
   VP_SOURCE_MODE=1
-  TOOL_PROGRAM=vp
   # shellcheck source=core/vp.sh
   . "$VPSDAZI_HOME/core/vp.sh"
   vp_main "$@"

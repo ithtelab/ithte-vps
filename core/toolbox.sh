@@ -172,7 +172,7 @@ tool_iperf3_guard_begin() {
     return 0
   fi
   TOOL_IPERF3_GUARD_ACTIVE=yes
-  TOOL_IPERF3_GUARD_DEPTH_FILE=$(mktemp "${TMPDIR:-/tmp}/vpsdazi-iperf3-guard.XXXXXX" 2>/dev/null) || TOOL_IPERF3_GUARD_DEPTH_FILE=""
+  TOOL_IPERF3_GUARD_DEPTH_FILE=$(mktemp "${TMPDIR:-/tmp}/ithte-vps-iperf3-guard.XXXXXX" 2>/dev/null) || TOOL_IPERF3_GUARD_DEPTH_FILE=""
   _tool_iperf3_depth_set 1
   TOOL_IPERF3_BEFORE_ENABLED=$(tool_iperf3_state enabled)
   TOOL_IPERF3_BEFORE_ACTIVE=$(tool_iperf3_state active)
@@ -418,7 +418,7 @@ tool_write_gate() {
     if declare -F tool_xui_sudo_hint >/dev/null 2>&1; then
       tool_xui_sudo_hint
     else
-      echo "不要 sudo 家目录脚本；用 root 重跑一行安装装到 /usr/local 后先 sudo -i 切管理员，再运行 vpsdazi。" >&2
+      echo "不要 sudo 家目录脚本；用 root 重跑一行安装装到 /usr/local 后先 sudo -i 切管理员，再运行 vp。" >&2
     fi
     return 1
   fi
@@ -531,7 +531,7 @@ tool_cap_table() {
 tool_cap_uid() { id -u 2>/dev/null || echo 1000; }
 
 # 同类进程是否在跑；测试可重定义本函数。
-# 必须排除自己和祖先进程：`vpsdazi run rsync` 的命令行本身含 rsync，
+# 必须排除自己和祖先进程：`vp run rsync` 的命令行本身含 rsync，
 # pgrep -f 会把自己误判成「已有同类在跑」而永远禁止（实测发现）。
 # iperf3 服务端（-s）是测速对端、不是冲突，只认另一个客户端（-c）。
 tool_cap_running() {
@@ -575,7 +575,7 @@ tool_cap_running() {
     # 首跳就读不到父进程 = 候选已消失，不算在跑
     [ -n "${ppid:-}" ] || continue
     cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
-    case "$cmdline" in *"vpsdazi run"*|*"vpsdazi-run"*) continue ;; esac
+    case " $cmdline" in *" vp run "*|*"/vp run "*|*"vpsdazi run "*|*"vpsdazi-run"*) continue ;; esac
     if [ "$1" = "iperf3" ]; then
       cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
       case " $cmdline " in
@@ -865,7 +865,7 @@ tool_readonly_dns_cert() {
   local domain="${1:-}"
   if [ -z "$domain" ]; then
     if ! tool_is_tty; then
-      echo "域名与证书检查需要一个域名：vpsdazi run dns-cert <域名>。非交互终端下不提问。" >&2
+      echo "域名与证书检查需要一个域名：vp run dns-cert <域名>。非交互终端下不提问。" >&2
       return 2
     fi
     _tool_prompt '输入要检查的域名（例如 example.com）：'
@@ -924,14 +924,9 @@ tool_readonly_nat_ipv6() {
 }
 
 tool_backup_list() {
-  local dir=""
-  if declare -F state_dir >/dev/null 2>&1; then
-    dir="$(state_dir)/backups"
-  elif [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_STATE_DIR:-}" ]; then
-    dir="$VPSDAZI_STATE_DIR/backups"
-  else
-    dir="${XDG_STATE_HOME:-$HOME/.local/state}/vpsdazi/backups"
-  fi
+  local dir
+  dir=$(tool_state_dir_resolve) || return 1
+  dir="$dir/backups"
   echo "== 本机配置备份 =="
   echo "备份目录：$dir"
   if [ -d "$dir" ]; then
@@ -1030,7 +1025,7 @@ _tool_run_pkg_tool_inner() {
             # -c host [-p port] 原样保留其余已校验参数，不丢弃
             case "${2:-}" in ''|-*) echo "iperf3 -c 后缺服务端地址。" >&2; return 2 ;; esac
             ;;
-          -*) echo "拒绝：iperf3 参数 $1 不透传（防 -s 裸奔服务端/任意参数）。用法：vpsdazi run iperf3 [IP:端口]" >&2; return 2 ;;
+          -*) echo "拒绝：iperf3 参数 $1 不透传（防 -s 裸奔服务端/任意参数）。用法：vp run iperf3 [IP:端口]" >&2; return 2 ;;
           \[*\]:*)
             local _h2="${1%%\]:*}" _p2="${1##*\]:}"; _h2="${_h2#[}"
             case "$_p2" in ''|*[!0-9]*) echo "端口不对：$_p2" >&2; return 2 ;; esac
@@ -1050,7 +1045,7 @@ _tool_run_pkg_tool_inner() {
       if [ "$#" -eq 0 ]; then
         # 数字交互向导：默认先预览、不删除目标文件
         if ! tool_is_tty; then
-          echo "rsync 需要源和目标参数，例如：vpsdazi run rsync -av /源目录/ user@主机:/目标目录/"
+          echo "rsync 需要源和目标参数，例如：vp run rsync -av /源目录/ user@主机:/目标目录/"
           return 2
         fi
         echo "文件同步与迁移 · rsync（默认先预览；会新增并更新目标已有文件，不删除目标多余文件）"
@@ -1391,23 +1386,15 @@ tool_xui_installed() {
 }
 
 tool_xui_state_base() {
-  if declare -F state_dir >/dev/null 2>&1; then
-    state_dir
-  elif [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_STATE_DIR:-}" ]; then
-    printf '%s\n' "$VPSDAZI_STATE_DIR"
-  elif [ "$(id -u 2>/dev/null || echo 1000)" = "0" ]; then
-    printf '%s\n' "/var/lib/vpsdazi"
-  else
-    printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/vpsdazi"
-  fi
+  tool_state_dir_resolve
 }
 
 tool_xui_sudo_hint() {
   # 不推荐 sudo 家目录脚本（root 运行用户可写代码，搭子会拒绝）；
-  # 系统级安装到 /usr/local 后 sudo -i 后运行 vpsdazi。
+  # 系统级安装到 /usr/local 后 sudo -i 后运行 vp。
   case "${VPSDAZI_HOME:-}" in
-    /usr/local/*) echo "需要管理员权限：先 sudo -i 切管理员，再运行 vpsdazi 重新运行。" >&2 ;;
-    *) echo "需要管理员权限。不要 sudo 家目录里的脚本；用 root 重跑一行安装装到 /usr/local，之后先 sudo -i 切管理员，再运行 vpsdazi。" >&2 ;;
+    /usr/local/*) echo "需要管理员权限：先 sudo -i 切管理员，再运行 vp。" >&2 ;;
+    *) echo "需要管理员权限。不要 sudo 家目录里的脚本；用 root 重跑一行安装装到 /usr/local，之后先 sudo -i 切管理员，再运行 vp。" >&2 ;;
   esac
 }
 
@@ -1626,7 +1613,7 @@ tool_xui_install_file() { # src dst mode
     [0-9]*:[0-9]*) ;;
     *) echo "拒绝：目标属主读不到（$dst），不覆盖以免丢属主。" >&2; return 1 ;;
   esac
-  tmp=$(mktemp "$(dirname "$dst")/.vpsdazi-xui.XXXXXX") || return 1
+  tmp=$(mktemp "$(dirname "$dst")/.ithte-vps-xui.XXXXXX") || return 1
   if ! cp "$src" "$tmp" || ! chmod "$mode" "$tmp" || ! chown "$owner" "$tmp"; then
     rm -f "$tmp"; echo "恢复失败：$dst 复制/权限/属主（应 $owner）设置失败，未覆盖。" >&2; return 1
   fi
@@ -1651,7 +1638,7 @@ tool_xui_install_db() { # src_db dst_db
     echo "拒绝：目标数据库/WAL/SHM 或目录是软链接，不写穿：$dst" >&2; return 1
   fi
   if [ -f "$src-wal" ] && command -v sqlite3 >/dev/null 2>&1; then
-    tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vpsdazi-xui-restore.XXXXXX") || return 1
+    tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/ithte-vps-xui-restore.XXXXXX") || return 1
     chmod 700 "$tmpdir" || { rm -rf "$tmpdir"; return 1; }
     if ! cp "$src" "$tmpdir/x-ui.db" || ! cp "$src-wal" "$tmpdir/x-ui.db-wal" \
        || ! { [ ! -f "$src-shm" ] || cp "$src-shm" "$tmpdir/x-ui.db-shm"; }; then
@@ -1953,7 +1940,7 @@ tool_xui_verify_backup() {
     # 复制到临时目录再验：直接打开带 WAL 的原备份会把 WAL 合并进
     # 主库、改掉备份文件（清单校验和随之对不上），验证不许动原备份。
     local integ="" _vtmp=""
-    _vtmp=$(mktemp -d "${TMPDIR:-/tmp}/vpsdazi-xui-verify.XXXXXX" 2>/dev/null) || _vtmp=""
+    _vtmp=$(mktemp -d "${TMPDIR:-/tmp}/ithte-vps-xui-verify.XXXXXX" 2>/dev/null) || _vtmp=""
     if [ -n "$_vtmp" ] && chmod 700 "$_vtmp" && cp "$db" "$_vtmp/x-ui.db" \
        && { [ ! -f "$db-wal" ] || cp "$db-wal" "$_vtmp/x-ui.db-wal"; } \
        && { [ ! -f "$db-shm" ] || cp "$db-shm" "$_vtmp/x-ui.db-shm"; }; then
@@ -2512,7 +2499,7 @@ tool_sui_center() {
   fi
   if tool_sui_installed && tool_sui_native_cmd >/dev/null 2>&1; then
     if ! tool_is_tty; then
-      echo "s-ui 已安装。进原生 s-ui 管理菜单请在终端里运行 vpsdazi 后选 s-ui，或直接敲 s-ui。"
+      echo "s-ui 已安装。进原生 s-ui 管理菜单请在终端里运行 vp 后选 s-ui，或直接敲 s-ui。"
       return 0
     fi
     tool_sui_native
@@ -2589,7 +2576,7 @@ tool_xui_center() {
     if ! tool_is_tty; then
       echo "3x-ui 已安装：状态检查摘要（非交互终端，只打印不进菜单）"
       tool_xui_status
-      echo "进原生 x-ui 管理菜单请在终端里运行 vpsdazi 后选 xui，或直接敲 x-ui。"
+      echo "进原生 x-ui 管理菜单请在终端里运行 vp 后选 xui，或直接敲 x-ui。"
       return 0
     fi
     if tool_xui_native_cmd >/dev/null 2>&1; then
@@ -2626,7 +2613,7 @@ tool_xui_center_menu() {
     if [ "$installed" -eq 1 ]; then
       echo "3x-ui 已安装：状态检查摘要（非交互终端，只打印不进菜单）"
       tool_xui_status
-      echo "进管理中心（服务/端口/安全/备份/恢复/更新检查）请在终端里运行 vpsdazi 后选 xui。"
+      echo "进管理中心（服务/端口/安全/备份/恢复/更新检查）请在终端里运行 vp 后选 xui。"
       return 0
     fi
     echo "本机未检测到 3x-ui。安装需要交互终端确认，当前不是交互终端，已拒绝执行。" >&2
@@ -2736,16 +2723,15 @@ tool_tmp_base() { # $1=id
   [[ -d $dir/tmp && -O $dir/tmp && ! -L $dir/tmp ]] || return 1
   chmod 700 "$dir/tmp" || return 1
   # 清理自己遗留的旧临时目录（>1 天、严格命名、非软链接），防中断残留累积
-  find "$dir/tmp" -maxdepth 1 -name 'vpsdazi-tool.*' -type d -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
-  find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'vpsdazi-tool.*' -type d -user root -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
+  find "$dir/tmp" -mindepth 1 -maxdepth 1 -name 'ithte-vps-tool.????????' -type d -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
   printf '%s' "$dir/tmp"
 }
 
 tool_private_tmpdir() {
-  local base prefix=vpsdazi-tool
+  local base prefix=ithte-vps-tool
   base=$(tool_tmp_base "$1") || return 1
   [[ $base == /* && -d $base && ! -L $base ]] || return 1
-  if [[ $1 == acme ]]; then prefix=vpsdazi-acme; fi
+  if [[ $1 == acme ]]; then prefix=ithte-vps-acme; fi
   mktemp -d "$base/$prefix.XXXXXXXX"
 }
 
@@ -3032,7 +3018,7 @@ tool_atomic_replace_file() { # $1=src $2=dest $3=mode
   local tmp
   mkdir -p "$(dirname "$2")" || return 1
   [ ! -L "$2" ] || { echo "拒绝替换软链接：$2" >&2; return 1; }
-  tmp=$(mktemp "$(dirname "$2")/.vpsdazi-replace.XXXXXX") || return 1
+  tmp=$(mktemp "$(dirname "$2")/.ithte-vps-replace.XXXXXX") || return 1
   if cp "$1" "$tmp" && chmod "$3" "$tmp" && mv -f "$tmp" "$2"; then
     return 0
   fi
@@ -3044,7 +3030,7 @@ tool_atomic_write_file() { # $1=dest $2=mode
   local tmp
   mkdir -p "$(dirname "$1")" || return 1
   [ ! -L "$1" ] || { echo "拒绝写入软链接：$1" >&2; return 1; }
-  tmp=$(mktemp "$(dirname "$1")/.vpsdazi-write.XXXXXX") || return 1
+  tmp=$(mktemp "$(dirname "$1")/.ithte-vps-write.XXXXXX") || return 1
   if cat > "$tmp" && chmod "$2" "$tmp" && mv -f "$tmp" "$1"; then
     return 0
   fi
@@ -3054,7 +3040,7 @@ tool_atomic_write_file() { # $1=dest $2=mode
 tool_archive_backup_bin() { # $1=cmd_name $2=dest -> 输出备份路径
   local bak_dir bak
   if declare -F state_dir >/dev/null 2>&1; then bak_dir="$(state_dir)/backups/tool-bin";
-  else bak_dir="${TMPDIR:-/tmp}/vpsdazi-tool-bin"; fi
+  else bak_dir="${TMPDIR:-/tmp}/ithte-vps-tool-bin"; fi
   mkdir -p "$bak_dir" 2>/dev/null && chmod 700 "$bak_dir" 2>/dev/null
   [ ! -L "$bak_dir" ] || return 1
   bak=$(mktemp "$bak_dir/$1.bak-$(date +%Y%m%d%H%M%S).XXXXXX") || return 1
@@ -3567,7 +3553,7 @@ tool_caddy_deploy_service() {
   echo "Caddyfile 验证通过。"
   # unit：内容一致不重写；不同则备份后原子替换，启动失败可回滚
   local unit_tmp unit_bak="" unit_changed=0
-  unit_tmp=$(mktemp "${TMPDIR:-/tmp}/vpsdazi-caddy-unit.XXXXXX") || return 1
+  unit_tmp=$(mktemp "${TMPDIR:-/tmp}/ithte-vps-caddy-unit.XXXXXX") || return 1
   tool_caddy_unit_content > "$unit_tmp"
   if [ -f "$CADDY_UNIT" ] && cmp -s "$unit_tmp" "$CADDY_UNIT"; then
     echo "systemd unit 已是搭子部署版，不重写。"
@@ -3926,7 +3912,7 @@ tool_run_archive() {
         y|Y)
           # 备份移出 PATH 到状态目录，不在 /usr/local/bin 留可执行 .bak
           local bak bak_dir
-          if declare -F state_dir >/dev/null 2>&1; then bak_dir="$(state_dir)/backups/tool-bin"; else bak_dir="${TMPDIR:-/tmp}/vpsdazi-tool-bin"; fi
+          if declare -F state_dir >/dev/null 2>&1; then bak_dir="$(state_dir)/backups/tool-bin"; else bak_dir="${TMPDIR:-/tmp}/ithte-vps-tool-bin"; fi
           mkdir -p "$bak_dir" 2>/dev/null && chmod 700 "$bak_dir" 2>/dev/null
           # 随机备份名（mktemp 原子创建）：不用可预测时间戳名，防预置软链接
           bak=$(mktemp "$bak_dir/$cmd_name.bak-$(date +%Y%m%d%H%M%S).XXXXXX") \
@@ -3944,7 +3930,7 @@ tool_run_archive() {
       # 随机临时名（mktemp 在目标目录原子创建）：不用可预测 $dest.tmp，
       # 防预置软链接让 root 的 cp 写穿到别的文件；同目录 mv 原子替换。
       local dest_tmp
-      dest_tmp=$(mktemp "$(dirname "$dest")/.vpsdazi-$cmd_name.XXXXXX") \
+      dest_tmp=$(mktemp "$(dirname "$dest")/.ithte-vps-$cmd_name.XXXXXX") \
         || { echo "安装 $cmd_name 失败，未执行。" >&2; rm -rf "$tmpdir"; return 1; }
       if ! { cp "$bin" "$dest_tmp" && chmod 755 "$dest_tmp" && mv "$dest_tmp" "$dest"; }; then
         echo "安装 $cmd_name 失败，未执行。" >&2; rm -f "$dest_tmp"; rm -rf "$tmpdir"; return 1
@@ -4104,7 +4090,7 @@ _tool_docker_backup_one() { # $1=文件
   [ -e "$1" ] || { printf ''; return 0; }
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
   local _bak
-  _bak=$(mktemp "$(dirname "$1")/.vpsdazi-docker-bak.XXXXXX") || return 1
+  _bak=$(mktemp "$(dirname "$1")/.ithte-vps-docker-bak.XXXXXX") || return 1
   if cp -p "$1" "$_bak" && cmp -s "$1" "$_bak"; then printf '%s' "$_bak"; return 0; fi
   rm -f "$_bak"; return 1
 }
@@ -4115,7 +4101,7 @@ _tool_docker_rollback_sources() { # list list_bak key key_bak
   for _pair in "$1|$2" "$3|$4"; do
     _dest="${_pair%%|*}"; _bak="${_pair#*|}"
     if [ -n "$_bak" ]; then
-      _tmp=$(mktemp "$(dirname "$_dest")/.vpsdazi-docker-rb.XXXXXX") || { _ok=0; continue; }
+      _tmp=$(mktemp "$(dirname "$_dest")/.ithte-vps-docker-rb.XXXXXX") || { _ok=0; continue; }
       if cp -p "$_bak" "$_tmp" && chmod 644 "$_tmp" && mv -f "$_tmp" "$_dest" && cmp -s "$_bak" "$_dest"; then
         rm -f "$_bak"
       else
@@ -4797,7 +4783,7 @@ tool_acme() {
             # 恢复旧对，不留半新半旧冒充已部署。备份失败不部署。
             local _old_pair_dir="" _had_old_chain=0 _had_old_key=0
             if [ "$_deploy_ok" -eq 1 ]; then
-              _old_pair_dir=$(mktemp -d "${TMPDIR:-/tmp}/vpsdazi-acme-oldpair.XXXXXX" 2>/dev/null) || _old_pair_dir=""
+              _old_pair_dir=$(mktemp -d "${TMPDIR:-/tmp}/ithte-vps-acme-oldpair.XXXXXX" 2>/dev/null) || _old_pair_dir=""
               if [ -z "$_old_pair_dir" ] || ! chmod 700 "$_old_pair_dir"; then
                 _deploy_ok=0
                 echo "备份旧证书对的临时目录建不出来，已停止部署，没有覆盖 $certdir。" >&2
@@ -4887,7 +4873,7 @@ tool_acme() {
 }
 
 # ---------- 任务向导：复用已有工具，逐步确认、可跳过、只读优先 ----------
-# 入口：vpsdazi wizard new|network|xui（不在菜单里占编号）。每步先说明再问，输入 y 才执行，
+# 入口：vp wizard new|network|xui（不在菜单里占编号）。每步先说明再问，输入 y 才执行，
 # 回车/n 跳过，q 结束向导；执行工具前仍走 tool_run 的能力检查与确认。
 wizard_ask() { # $1=步号标题 $2=说明；0=执行 1=跳过 2=结束
   echo ""
@@ -4973,7 +4959,7 @@ tool_wizard() {
     new|new-machine|25) wizard_new_machine ;;
     network|26) wizard_network ;;
     xui|xui-check|27) wizard_xui_postinstall ;;
-    *) echo "用法：vpsdazi wizard new|network|xui（新机验收/网络排查/3x-ui 安装后检查）" >&2; return 2 ;;
+    *) echo "用法：vp wizard new|network|xui（新机验收/网络排查/3x-ui 安装后检查）" >&2; return 2 ;;
   esac
 }
 
@@ -5263,30 +5249,17 @@ EOF
   esac
 }
 
-# ---------- 首次使用 / 术语 / 自更新检查 / 自身日志封顶（5.2.0）----------
-# 这组函数只写搭子自己的状态目录（标记/缓存/日志），不改系统配置。
-# 状态目录口径与 state.sh 一致：优先用 state.sh 的函数，单独 source
-# 本文件（测试）时按同一约定推导，不另 invent 一套路径。
+# ---------- 首次使用 / 术语 / 自身日志封顶 ----------
+# 单独加载工具箱时也从随附的 state.sh 取路径和权限规则。
 tool_state_dir_resolve() {
-  if declare -F state_dir >/dev/null 2>&1; then state_dir; return 0; fi
-  if [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_STATE_DIR:-}" ]; then
-    echo "$VPSDAZI_STATE_DIR"
-  elif [ "$(id -u 2>/dev/null || echo 1000)" = "0" ]; then
-    echo "/var/lib/vpsdazi"
-  elif [ -n "${XDG_STATE_HOME:-}" ]; then
-    echo "$XDG_STATE_HOME/vpsdazi"
-  else
-    echo "${HOME:-/nonexistent-home}/.local/state/vpsdazi"
-  fi
+  if declare -F state_dir >/dev/null 2>&1; then state_dir; return $?; fi
+  # shellcheck source=core/state.sh
+  ( . "${BASH_SOURCE[0]%/*}/state.sh" && state_dir )
 }
-tool_state_ensure() { # 成功 echo 状态目录；软链接/建不了返回 1
-  local _dir
+tool_state_ensure() {
   if declare -F state_ensure_dir >/dev/null 2>&1; then state_ensure_dir; return $?; fi
-  _dir=$(tool_state_dir_resolve)
-  [ ! -L "$_dir" ] || return 1
-  mkdir -p "$_dir" 2>/dev/null || return 1
-  chmod 700 "$_dir" 2>/dev/null || return 1
-  echo "$_dir"
+  # shellcheck source=core/state.sh
+  ( . "${BASH_SOURCE[0]%/*}/state.sh" && state_ensure_dir )
 }
 # 状态目录里写一个小文件（原子替换、600、拒绝软链接目标）
 tool_state_write_file() { # <文件名> <内容>
@@ -5348,70 +5321,6 @@ tool_term_explain_once() { # <术语 token，见 detect_term_explain>
   return 0
 }
 
-# 版本比较：$1 是否比 $2 新（只认 x.y.z 数字段，非法返回 1）
-tool_version_newer() {
-  case "$1" in *[!0-9.]*|'') return 1 ;; esac
-  case "$2" in *[!0-9.]*|'') return 1 ;; esac
-  awk -v a="$1" -v b="$2" 'BEGIN{
-    na=split(a,x,"."); nb=split(b,y,"."); n=(na>nb?na:nb)
-    for(i=1;i<=n;i++){ xi=(i<=na?x[i]+0:0); yi=(i<=nb?y[i]+0:0)
-      if(xi>yi) exit 0; if(xi<yi) exit 1 }
-    exit 1 }'
-}
-
-# 自更新检查：打开首页时静默查一次新版，有新版只提示一行，
-# 不自动更新、不收集信息（只发一个普通 HTTPS 请求读发行入口的
-# 版本号，不带机器信息）。每天最多联网一次：结果记在状态目录
-# update-check.txt，当天再打开只读缓存。失败静默、不阻塞首页
-# （连接超时 2 秒、总超时 3 秒）。关掉它：VPSDAZI_NO_UPDATE_CHECK=1。
-# 测试模式不真联网：用 VPSDAZI_UPDATE_FIXTURE_FILE 指向假
-# install.sh 文本，或 VPSDAZI_UPDATE_FIXTURE_FAIL=1 模拟失败。
-tool_self_update_notice() {
-  [ "${VPSDAZI_NO_UPDATE_CHECK:-}" = "1" ] && return 0
-  local _cur="${VPSDAZI_VERSION:-}"
-  case "$_cur" in *[!0-9.]*|'') return 0 ;; esac
-  local _dir _today _cache_date="" _latest=""
-  _dir=$(tool_state_ensure) || return 0
-  if [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_TEST_TODAY:-}" ]; then
-    _today="$VPSDAZI_TEST_TODAY"
-  else
-    _today=$(date '+%Y-%m-%d' 2>/dev/null) || return 0
-  fi
-  if [ -f "$_dir/update-check.txt" ] && [ ! -L "$_dir/update-check.txt" ]; then
-    _cache_date=$(sed -n 's/^date=//p' "$_dir/update-check.txt" 2>/dev/null | head -n1)
-    _latest=$(sed -n 's/^latest=//p' "$_dir/update-check.txt" 2>/dev/null | head -n1)
-  fi
-  if [ "$_cache_date" != "$_today" ]; then
-    _latest=""
-    local _body=""
-    if [ "${VPSDAZI_TEST_MODE:-}" = "1" ]; then
-      if [ "${VPSDAZI_UPDATE_FIXTURE_FAIL:-}" = "1" ]; then
-        _body=""
-      elif [ -n "${VPSDAZI_UPDATE_FIXTURE_FILE:-}" ] && [ -f "$VPSDAZI_UPDATE_FIXTURE_FILE" ]; then
-        _body=$(cat "$VPSDAZI_UPDATE_FIXTURE_FILE" 2>/dev/null)
-      else
-        return 0
-      fi
-    elif command -v curl >/dev/null 2>&1; then
-      _body=$(curl -fsS --connect-timeout 2 --max-time 3 \
-        https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh 2>/dev/null) || _body=""
-    fi
-    _latest=$(printf '%s\n' "$_body" \
-      | sed -n 's/^VPSDAZI_RELEASE_VERSION="\([0-9][0-9.]*\)".*/\1/p' | head -n1)
-    case "$_latest" in *[!0-9.]*|'') _latest="" ;; esac
-    tool_state_write_file update-check.txt "date=$_today
-latest=$_latest" || true
-  fi
-  if [ -n "$_latest" ] && tool_version_newer "$_latest" "$_cur"; then
-    if declare -F ui_dim >/dev/null 2>&1; then
-      ui_dim "提示：联网查版本发现新版 v$_latest（当前 v$_cur），不会自动更新；查看变更 https://github.com/ithtelab/ithte-vps" 2
-    else
-      echo "  提示：联网查版本发现新版 v$_latest（当前 v$_cur），不会自动更新；查看变更 https://github.com/ithtelab/ithte-vps"
-    fi
-  fi
-  return 0
-}
-
 # 搭子自身日志封顶：history/managed 与 logs/ 下的 apt 等日志
 # 超过上限只保留最近一段（按行对齐，不留半行），logs/ 里文件
 # 超过 20 个删最旧的。只动状态目录内的普通文件：软链接不碰、
@@ -5448,7 +5357,7 @@ tool_state_logs_trim() {
   _dir=$(tool_state_ensure) || return 1
   # 生产状态目录形状不对就不动（测试目录由测试自己负责）
   if [ "${VPSDAZI_TEST_MODE:-}" != "1" ]; then
-    case "$_dir" in */vpsdazi) ;; *) return 1 ;; esac
+    case "$_dir" in */ithte-vps/state) ;; *) return 1 ;; esac
   fi
   tool_state_log_trim_one "$_dir/history.log" "$_cap_hist" "$_keep_hist"
   tool_state_log_trim_one "$_dir/managed.tsv" "$_cap_managed" "$_keep_managed"

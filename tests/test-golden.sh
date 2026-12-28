@@ -66,7 +66,7 @@ cat > "$FAKEBIN/mktemp" <<EOF
 #!/bin/sh
 # 密钥目录名固定化（随机后缀会折行，归一化不可靠）；其余透传真 mktemp
 case "\$*" in
-  *vpsdazi-key-*)
+  *ithte-vps-key-*)
     for a in "\$@"; do last="\$a"; done
     dir=\$(printf '%s' "\$last" | sed 's/XXXXXX\$/FIXED1/')
     mkdir -p "\$dir" && printf '%s\n' "\$dir"
@@ -90,7 +90,7 @@ export PATH="$FAKEBIN:$PATH"
 # 临时路径、密钥目录随机后缀、版本号统一占位，其余逐字比对。
 normalize() {
   sed -e "s|$WORK|<WORK>|g" \
-      -e 's|vpsdazi-key-[0-9]*-[A-Za-z0-9]*|vpsdazi-key-<DATE>-<RAND>|g' \
+      -e 's|ithte-vps-key-[0-9]*-[A-Za-z0-9]*|ithte-vps-key-<DATE>-<RAND>|g' \
       -e 's|生成时间：[0-9-]* [0-9:]*|生成时间：<TIME>|g' \
       -e 's|FIXED1|<RAND>|g' \
       -e 's|v9\.9\.9|v<VERSION>|g'
@@ -202,8 +202,8 @@ render_long_text() {
     _exec_print_option 1 "极简基础包 + 整体升级（推荐，回车选它）：只装 sudo/curl/wget/ca-certificates/ufw 五件并升级已有包，不装多余软件，占盘最少，适合小硬盘和已有业务的机器" recommended
     _exec_print_option 2 "全能包 + 整体升级：多装 nano/vim/git/htop/tmux/screen/unzip/tar/lsof/jq/python3/mtr-tiny/gnupg/bind9-dnsutils 等常用工具，下载和占盘更多，适合新机一次配齐"
     _exec_print_dim "说明：这是一段故意写得很长的说明文字，用来验证窄终端下中文折行、续行缩进和标点处理不会溢出、不会丢字、不会把一句话拆得读不懂；新手读屏时每一行都应该完整、清楚、不啰嗦。" 2
-    _exec_command_box "scp -P 30069 root@192.0.2.10:/root/vpsdazi-key-20261214-ABC123/id_ed25519 ~/Desktop/id_ed25519" 2
-    ui_wrap_text "长链接 https://raw.githubusercontent.com/johnnyliat/vpsdazi/main/install.sh 单独一行放不下时也要完整显示不截断" 2
+    _exec_command_box "scp -P 30069 root@192.0.2.10:/root/ithte-vps-key-20261214-ABC123/id_ed25519 ~/Desktop/id_ed25519" 2
+    ui_wrap_text "长链接 https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh，单独一行放不下时也要完整显示不截断" 2
   ' 2>&1 | normalize
 }
 

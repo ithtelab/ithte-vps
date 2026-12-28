@@ -82,7 +82,7 @@ case "$1" in
   is-enabled)
     case "$2" in
       ufw|ufw.service) v=$(cat "$FAKE_STATE/ufw-boot" 2>/dev/null || echo disabled) ;;
-      vpsdazi-safety-check.service) v=$(cat "$FAKE_STATE/boot-check" 2>/dev/null || echo disabled) ;;
+      ithte-vps-safety-check.service) v=$(cat "$FAKE_STATE/boot-check" 2>/dev/null || echo disabled) ;;
       *) v=enabled ;;
     esac
     echo "$v"; [ "$v" = "enabled" ] && exit 0; exit 1 ;;
@@ -93,8 +93,8 @@ case "$1" in
       *) v=$(cat "$FAKE_STATE/unit-state" 2>/dev/null || echo inactive) ;;
     esac
     echo "$v"; [ "$v" = "active" ] && exit 0; exit 3 ;;
-  enable) [ "$2" = "ufw" ] && echo enabled > "$FAKE_STATE/ufw-boot"; [ "$2" = "vpsdazi-safety-check.service" ] && echo enabled > "$FAKE_STATE/boot-check" ;;
-  disable) [ "$2" = "ufw" ] && echo disabled > "$FAKE_STATE/ufw-boot"; [ "$2" = "vpsdazi-safety-check.service" ] && echo disabled > "$FAKE_STATE/boot-check" ;;
+  enable) [ "$2" = "ufw" ] && echo enabled > "$FAKE_STATE/ufw-boot"; [ "$2" = "ithte-vps-safety-check.service" ] && echo enabled > "$FAKE_STATE/boot-check" ;;
+  disable) [ "$2" = "ufw" ] && echo disabled > "$FAKE_STATE/ufw-boot"; [ "$2" = "ithte-vps-safety-check.service" ] && echo disabled > "$FAKE_STATE/boot-check" ;;
 esac
 exit 0
 EOF
@@ -305,9 +305,9 @@ unset -f sleep tool_svc_state
 echo "== 3 关旧写前复查 + cancel fired rc=2 =="
 state_ensure_dir >/dev/null
 _sf=$(_exec_ssh_state_file ssh-port)
-printf 'unit=vpsdazi-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
+printf 'unit=ithte-vps-ssh-restore-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
 echo active > "$FAKE_STATE/timer-state"; echo inactive > "$FAKE_STATE/svc-state"
-rm -f "${_sf}.vpsdazi-test-unit.fired"
+rm -f "${_sf}.ithte-vps-ssh-restore-test-unit.fired"
 _EXEC_SSH_SECOND_CONN=yes
 # 存根：早期检查全过，备份阶段模拟安全网刚触发（竞态窗口）
 _exec_is_tty() { return 0; }
@@ -317,7 +317,7 @@ _exec_ssh_old_port_guidance() { echo "guidance"; }
 _exec_cloud_web_ssh_warn_print() { :; }
 _exec_backup_or_stop() {
   _EXEC_BACKUP_RESULT="$WORK/bak"
-  [ -f "$FAKE_STATE/fire-during-backup" ] && touch "${_sf}.vpsdazi-test-unit.fired"
+  [ -f "$FAKE_STATE/fire-during-backup" ] && touch "${_sf}.ithte-vps-ssh-restore-test-unit.fired"
   return 0
 }
 _exec_write_file() { echo "write $1" >> "$FAKE_LOG"; return 0; }
@@ -328,16 +328,16 @@ touch "$FAKE_STATE/fire-during-backup"; : > "$FAKE_LOG"
 out=$(_exec_ssh_close_old_offer "$WORK/conf" no "22" "30804" 2>&1); rc=$?
 assert_log_not_contains "704-3 备份期间安全网触发则不写关旧配置" "write "
 assert_contains "$out" "双监听保留" "704-3 触发后保留双监听明说"
-rm -f "$FAKE_STATE/fire-during-backup" "${_sf}.vpsdazi-test-unit.fired"
-printf 'unit=vpsdazi-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
+rm -f "$FAKE_STATE/fire-during-backup" "${_sf}.ithte-vps-ssh-restore-test-unit.fired"
+printf 'unit=ithte-vps-ssh-restore-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
 # 合法例外：安全网仍挂着且时间够，正常关旧写配置
 _exec_ssh_safety_net_cancel() { return 0; }
 : > "$FAKE_LOG"
 out=$(_exec_ssh_close_old_offer "$WORK/conf" no "22" "30804" 2>&1); rc=$?
 assert_log_contains "704-3 反例安全网正常时关旧照常写配置" "write "
 # cancel fired：状态文件在 + fired 标记
-printf 'unit=vpsdazi-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
-touch "${_sf}.vpsdazi-test-unit.fired"
+printf 'unit=ithte-vps-ssh-restore-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
+touch "${_sf}.ithte-vps-ssh-restore-test-unit.fired"
 echo inactive > "$FAKE_STATE/timer-state"; echo inactive > "$FAKE_STATE/svc-state"
 # 恢复真 cancel 实现（上面存根覆盖过，重新 source exec 段不可行；
 # 用子 shell 重跑取消断言）
@@ -345,46 +345,46 @@ cancel_out=$(bash -c '
   export VPSDAZI_TEST_MODE=1 VPSDAZI_SYSROOT="'"$VPSDAZI_SYSROOT"'" VPSDAZI_STATE_DIR="'"$VPSDAZI_STATE_DIR"'" FAKE_STATE="'"$FAKE_STATE"'" FAKE_LOG="'"$FAKE_LOG"'"
   PATH="'"$FAKEBIN"':$PATH"; export PATH
   . core/detect.sh; . core/state.sh; . core/rules.sh; . core/exec.sh
-  _exec_ssh_timer_set ssh-port vpsdazi-test-unit
+  _exec_ssh_timer_set ssh-port ithte-vps-ssh-restore-test-unit
   _exec_ssh_safety_net_cancel ssh-port; echo "rc=$?"
 ' 2>&1)
 assert_contains "$cancel_out" "rc=2" "704-3 cancel 时 fired 返回 rc=2"
-if [ -f "$_sf" ] && [ -f "${_sf}.vpsdazi-test-unit.fired" ]; then ok "704-3 fired 时状态与标记保留"; else bad "704-3 fired 时状态与标记保留"; fi
+if [ -f "$_sf" ] && [ -f "${_sf}.ithte-vps-ssh-restore-test-unit.fired" ]; then ok "704-3 fired 时状态与标记保留"; else bad "704-3 fired 时状态与标记保留"; fi
 # 状态文件已被回滚自清、只剩 fired：同样 rc=2 不冒充取消成功
 rm -f "$_sf"
 cancel_out=$(bash -c '
   export VPSDAZI_TEST_MODE=1 VPSDAZI_SYSROOT="'"$VPSDAZI_SYSROOT"'" VPSDAZI_STATE_DIR="'"$VPSDAZI_STATE_DIR"'" FAKE_STATE="'"$FAKE_STATE"'" FAKE_LOG="'"$FAKE_LOG"'"
   PATH="'"$FAKEBIN"':$PATH"; export PATH
   . core/detect.sh; . core/state.sh; . core/rules.sh; . core/exec.sh
-  _exec_ssh_timer_set ssh-port vpsdazi-test-unit
+  _exec_ssh_timer_set ssh-port ithte-vps-ssh-restore-test-unit
   _exec_ssh_safety_net_cancel ssh-port; echo "rc=$?"
 ' 2>&1)
 assert_contains "$cancel_out" "rc=2" "704-3 状态已自清只剩 fired 仍 rc=2"
 # 合法例外：无 fired 正常取消 rc=0
-rm -f "${_sf}.vpsdazi-test-unit.fired"
-printf 'unit=vpsdazi-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
+rm -f "${_sf}.ithte-vps-ssh-restore-test-unit.fired"
+printf 'unit=ithte-vps-ssh-restore-test-unit\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$_sf"
 cancel_out=$(bash -c '
   export VPSDAZI_TEST_MODE=1 VPSDAZI_SYSROOT="'"$VPSDAZI_SYSROOT"'" VPSDAZI_STATE_DIR="'"$VPSDAZI_STATE_DIR"'" FAKE_STATE="'"$FAKE_STATE"'" FAKE_LOG="'"$FAKE_LOG"'"
   PATH="'"$FAKEBIN"':$PATH"; export PATH
   . core/detect.sh; . core/state.sh; . core/rules.sh; . core/exec.sh
-  _exec_ssh_timer_set ssh-port vpsdazi-test-unit
+  _exec_ssh_timer_set ssh-port ithte-vps-ssh-restore-test-unit
   _exec_ssh_safety_net_cancel ssh-port; echo "rc=$?"
 ' 2>&1)
 assert_contains "$cancel_out" "rc=0" "704-3 反例无 fired 正常取消 rc=0"
 
 # 同类：UFW 安全网取消时 fired 同样 rc=2（状态已自清只剩标记）
 rm -f "$VPSDAZI_STATE_DIR/ufw-disable.state"
-touch "$VPSDAZI_STATE_DIR/ufw-disable.state.vpsdazi-test-unit.fired"
+touch "$VPSDAZI_STATE_DIR/ufw-disable.state.ithte-vps-ssh-restore-test-unit.fired"
 echo inactive > "$FAKE_STATE/timer-state"; echo inactive > "$FAKE_STATE/svc-state"
 cancel_out=$(bash -c '
   export VPSDAZI_TEST_MODE=1 VPSDAZI_SYSROOT="'"$VPSDAZI_SYSROOT"'" VPSDAZI_STATE_DIR="'"$VPSDAZI_STATE_DIR"'" FAKE_STATE="'"$FAKE_STATE"'" FAKE_LOG="'"$FAKE_LOG"'"
   PATH="'"$FAKEBIN"':$PATH"; export PATH
   . core/detect.sh; . core/state.sh; . core/rules.sh; . core/exec.sh
-  _EXEC_UFW_TIMER_UNIT=vpsdazi-test-unit
+  _EXEC_UFW_TIMER_UNIT=ithte-vps-ssh-restore-test-unit
   _exec_ufw_timer_cancel; echo "rc=$?"
 ' 2>&1)
 assert_contains "$cancel_out" "rc=2" "704-3 同类 UFW 安全网 cancel fired rc=2"
-rm -f "$VPSDAZI_STATE_DIR/ufw-disable.state.vpsdazi-test-unit.fired"
+rm -f "$VPSDAZI_STATE_DIR/ufw-disable.state.ithte-vps-ssh-restore-test-unit.fired"
 
 echo "== 4 命令集启用后提示前重拍快照 =="
 mkdir -p "$VPSDAZI_SYSROOT/etc/default"; printf 'IPV6=yes\n' > "$VPSDAZI_SYSROOT/etc/default/ufw"

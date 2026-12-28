@@ -20,19 +20,40 @@ Check a server, set up a new VPS, or find the process using your bandwidth.<br>T
 
 ## Quick start
 
-This development build runs from source. On a VPS you administer, install Git and log in as root. Review the source and use a directory only root can modify.
+### Install once
+
+Log in as root on a Debian or Ubuntu VPS you administer, or run `sudo -i`. Make sure curl is installed, review the [installer](../install.sh), then run this line in Bash.
+
+```bash
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh | bash)
+```
+
+**Type `vp` to start.** It works from any directory, including after you sign in again. You choose when to run setup or install extra tools.
+
+```bash
+vp
+```
+
+| Version | Check for updates | Review and install | Roll back offline |
+| :---: | :---: | :---: | :---: |
+| `vp --version` | `vp update --check` | `vp update` | `vp rollback` |
+
+Updates come from this repository and require confirmation. Opening the menu never starts an update. Option **8** also gives you access to these controls.
+
+<details>
+<summary>Using the original vpsdazi or running from source?</summary>
+
+iThte VPS keeps its own history and backups under `/var/lib/ithte-vps/state`. The installer leaves `vpsdazi` and its records in place. Avoid managing the same system settings with both tools at once.
+
+To inspect the source, use a directory only root controls and review the checkout before running it. The source entry point leaves the system installation alone.
 
 ```bash
 git clone https://github.com/ithtelab/ithte-vps.git &&
 cd ithte-vps &&
-export PATH="$PWD/bin:$PATH" &&
-vp
+./bin/vp
 ```
 
-The `vp` shortcut lasts for this shell session. Next time, open the repository and run `./bin/vp`. The standalone installer and automatic updates are still disabled.
-
-> [!NOTE]
-> If you also use vpsdazi, back up `/var/lib/vpsdazi` before switching. Both tools use that directory for configuration backups and history. Avoid alternating between them on the same host.
+</details>
 
 ## First login
 

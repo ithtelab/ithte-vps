@@ -35,7 +35,7 @@ case "$1" in
       ufw|ufw.service) v=$(cat "$S/ufw-enabled" 2>/dev/null || echo enabled) ;;
       ssh|sshd|ssh.service|sshd.service) v=$(cat "$S/ssh-service-enabled" 2>/dev/null || echo enabled) ;;
       ssh.socket|sshd.socket) v=disabled ;;
-      vpsdazi-safety-check.service) [ -f "$S/boot-check-enabled" ] && v=enabled || v=disabled ;;
+      ithte-vps-safety-check.service) [ -f "$S/boot-check-enabled" ] && v=enabled || v=disabled ;;
       *) v=enabled ;;
     esac
     echo "$v"; [ "$v" = enabled ] && exit 0; exit 1 ;;
@@ -70,7 +70,7 @@ case "$1" in
         [ -f "$S/fail-systemctl-$1-ufw" ] && exit 1
         echo "$v" > "$S/ufw-enabled" ;;
       ssh|sshd|ssh.service|sshd.service) echo "$v" > "$S/ssh-service-enabled" ;;
-      vpsdazi-safety-check.service)
+      ithte-vps-safety-check.service)
         if [ "$1" = enable ]; then touch "$S/boot-check-enabled"; else rm -f "$S/boot-check-enabled"; fi ;;
       *.timer)
         if [ "$1" = enable ]; then touch "$S/timer-enabled-$2"; else rm -f "$S/timer-enabled-$2"; fi ;;

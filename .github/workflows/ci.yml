@@ -16,6 +16,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+      - name: 核对固定提交、安装器和发行记录
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          bash scripts/check-release.sh .
+          bash tests/test-package.sh
       - name: 安装 shellcheck
         run: |
           sudo apt-get update
@@ -42,5 +49,5 @@ jobs:
           iver=$(sed -n 's/^VPSDAZI_RELEASE_VERSION="\(.*\)"/\1/p' install.sh | head -n1)
           cver=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGELOG.md | head -n1)
           [ -n "$ver" ] && [ "$iver" = "$ver" ] && [ "$cver" = "$ver" ] || { echo "版本不一致 bin=$ver install=$iver changelog=$cver"; exit 1; }
-          grep -qF "vpsdazi 基础版本 $ver" README.md || { echo "README 基础版本号与 bin 不一致 $ver"; exit 1; }
+          grep -qF "iThte VPS $ver" README.md || { echo "README 版本号与 bin 不一致 $ver"; exit 1; }
           for doc in README.md CHANGELOG.md SECURITY.md docs/beginner-guide.md docs/recovery-guide.md; do [ -f "$doc" ] || { echo "缺公开文档 $doc"; exit 1; }; done

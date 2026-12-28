@@ -26,7 +26,7 @@ tool_artifact_field() {
 }
 tool_confirm_action() { echo confirm >> "$scratch/calls"; return "${confirm_rc:-0}"; }
 tool_require_commands() { echo "require $*" >> "$scratch/calls"; return "${deps_rc:-0}"; }
-tool_private_tmpdir() { mktemp -d "$scratch/work/vpsdazi-tool.XXXXXXXX"; }
+tool_private_tmpdir() { mktemp -d "$scratch/work/ithte-vps-tool.XXXXXXXX"; }
 tool_history() { echo "$*" >> "$scratch/calls"; }
 docker() {
   [[ -z $DOCKER_CONTEXT && $DOCKER_HOST == unix:///var/run/docker.sock ]] || fail '未绑定本机 Docker'
@@ -40,7 +40,7 @@ docker() {
 }
 docker-compose() { return 1; }
 tool_fetch_verified() {
-  [[ $2 == "$scratch"/work/vpsdazi-tool.*/* && ! -e $2 ]] || fail '未使用独立临时文件'
+  [[ $2 == "$scratch"/work/ithte-vps-tool.*/* && ! -e $2 ]] || fail '未使用独立临时文件'
   echo "fetch $1" >> "$scratch/calls"
   [[ $1 != "${bad_hash:-}" ]] || return 1
   if [[ $1 == lazydocker && ${broken_tgz:-no} != yes ]]; then
@@ -51,7 +51,7 @@ tool_fetch_verified() {
 }
 tool_run_tty() {
   local work=$4
-  [[ $1 == env && $2 == -i && $3 == -C && $work == "$scratch"/work/vpsdazi-tool.* ]] || fail '未隔离配置'
+  [[ $1 == env && $2 == -i && $3 == -C && $work == "$scratch"/work/ithte-vps-tool.* ]] || fail '未隔离配置'
   [[ $5 == "PATH=$work:$PATH" && $6 == "HOME=$work" && $7 == LANG=C.UTF-8 &&
      $8 == DOCKER_HOST=unix:///var/run/docker.sock ]] || fail '未隔离环境或 Docker 目标'
   shift 8

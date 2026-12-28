@@ -4,30 +4,55 @@
 # （测试临时目录）；生产忽略该变量，防把状态/备份引到任意路径。
 # 所有写入都加锁（flock 优先，无 flock 用 mkdir 锁），文件更新走临时文件+mv 原子替换。
 
-# 状态目录位置：环境变量优先；root 无覆盖用 /var/lib/vpsdazi；
-# 普通用户用 XDG_STATE_HOME/vpsdazi 或 ~/.local/state/vpsdazi。
-# 这里只算路径不建目录，真正写入前由 state_ensure_dir 建好并设 700。
+# 生产入口传入经过核实的实际安装前缀。源码和标准安装共用本项目状态，
+# 非标准前缀（隔离安装测试）不读取宿主机记录。应用数据与状态平级保存。
 state_dir() {
+  local prefix=${VP_INSTALL_PREFIX:-}
   if [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_STATE_DIR:-}" ]; then
     echo "$VPSDAZI_STATE_DIR"
   elif [ "$(id -u 2>/dev/null || echo 1000)" = "0" ]; then
-    echo "/var/lib/vpsdazi"
-  elif [ -n "${XDG_STATE_HOME:-}" ]; then
-    echo "$XDG_STATE_HOME/vpsdazi"
+    case "$prefix" in ''|/usr/local) prefix="" ;; esac
+    echo "$prefix/var/lib/ithte-vps/state"
   else
-    echo "${HOME:-/nonexistent-home}/.local/state/vpsdazi"
+    echo "${XDG_STATE_HOME:-${HOME:-/nonexistent-home}/.local/state}/ithte-vps/state"
   fi
+}
+
+# 父目录还可能存放 Gatus 和卷备份。只创建缺少的目录，不改已有应用权限。
+_state_prepare_parent() {
+  local parent=${1%/*} mode
+  [[ $1 == */ithte-vps/state ]] || return 0
+  [[ ! -L $parent && $(readlink -m -- "$parent") == "$parent" ]] || return 1
+  if [[ ! -e $parent ]]; then (umask 077; mkdir -p -- "$parent") || return 1; fi
+  [[ -d $parent && ! -L $parent && -O $parent ]] || return 1
+  mode=$(stat -c %a -- "$parent") || return 1
+  (( (8#$mode & 0022) == 0 ))
 }
 
 # 建好状态目录并保证权限 700（里面有备份和变更记录，不给其他用户看）
 state_ensure_dir() {
   local dir
-  dir=$(state_dir)
+  dir=$(state_dir) || return 1
+  _state_prepare_parent "$dir" || return 1
   [ ! -L "$dir" ] || return 1
-  mkdir -p "$dir" 2>/dev/null || return 1
-  [ "$(stat -c %u "$dir")" = "$EUID" ] || return 1
+  if [[ ! -d $dir ]]; then (umask 077; mkdir -p -- "$dir") 2>/dev/null || return 1; fi
+  [[ -d $dir && ! -L $dir && -O $dir ]] || return 1
   chmod 700 "$dir" 2>/dev/null || return 1
   echo "$dir"
+}
+
+_state_lock_path_safe() {
+  [[ ! -L $1 && ! -L $1.d ]] || return 1
+  [[ ! -e $1 || ( -f $1 && -O $1 && $(stat -c %h -- "$1") == 1 ) ]]
+}
+
+# 同一规则也写入独立开机检查脚本，保持 /bin/sh 兼容。
+state_safety_unit_owned() {
+  case "$1" in
+    *[!a-z0-9-]*) return 1 ;;
+    ithte-vps-ssh-restore-?*|ithte-vps-ufw-restore-?*|ithte-vps-ufw-ipv6-guard-?*|ithte-vps-snapshot-restore-?*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 _state_has_flock() { command -v flock >/dev/null 2>&1; }
@@ -74,11 +99,12 @@ _state_lock() {
   # 重入保护：已持有直接返回，不覆盖原 FD（嵌套 flock 会与自己冲突）
   [ -n "${_STATE_LOCK_MODE:-}" ] && return 0
   dir=$(state_ensure_dir) || { echo "无法使用状态目录（可能属主不是当前用户）：先 sudo -i 切管理员再运行，或检查状态目录权限。没有做任何修改。" >&2; return 1; }
+  _state_lock_path_safe "$dir/.lock" || return 1
   if _state_has_flock; then
-    exec {_fd}>"$dir/.lock" || return 1
+    exec {_fd}>>"$dir/.lock" || return 1
     if ! flock -w 15 "$_fd"; then
       exec {_fd}>&-
-      echo "状态目录正被另一个 vpsdazi 进程占用，稍后再试。" >&2
+      echo "状态目录正被另一个 vp 进程占用，稍后再试。" >&2
       return 1
     fi
     _STATE_LOCK_FD="$_fd"
@@ -90,7 +116,7 @@ _state_lock() {
   while ! mkdir "$_STATE_LOCK_DIR" 2>/dev/null; do
     waited=$((waited + 1))
     if [ "$waited" -ge 150 ]; then
-      echo "状态目录正被另一个 vpsdazi 进程占用，稍后再试。" >&2
+      echo "状态目录正被另一个 vp 进程占用，稍后再试。" >&2
       _STATE_LOCK_DIR=""
       return 1
     fi
@@ -130,12 +156,14 @@ state_mutation_lock() {
   local dir
   [ -n "${_MUTATION_LOCK_FD:-}${_MUTATION_LOCK_DIR:-}" ] && return 0
   dir=$(state_ensure_dir) || return 1
+  _state_lock_path_safe "$dir/.mutation.lock" || return 1
   if _state_has_flock; then
-    exec {_MUTATION_LOCK_FD}>"$dir/.mutation.lock" || return 1
+    [[ ! -e $dir/.mutation.lock.d ]] || return 1
+    exec {_MUTATION_LOCK_FD}>>"$dir/.mutation.lock" || return 1
     if ! flock -n "$_MUTATION_LOCK_FD"; then
       exec {_MUTATION_LOCK_FD}>&-
       _MUTATION_LOCK_FD=""
-      echo "拒绝并发修改：另一个 vpsdazi 正在改这台机器，等它结束再跑。" >&2
+      echo "拒绝并发修改：另一个 vp 正在改这台机器，等它结束再跑。" >&2
       return 1
     fi
     return 0
@@ -144,7 +172,7 @@ state_mutation_lock() {
   _state_mkdir_stale_clear "$_MUTATION_LOCK_DIR"
   if ! mkdir "$_MUTATION_LOCK_DIR" 2>/dev/null; then
     _MUTATION_LOCK_DIR=""
-    echo "拒绝并发修改：另一个 vpsdazi 正在改这台机器，等它结束再跑。" >&2
+    echo "拒绝并发修改：另一个 vp 正在改这台机器，等它结束再跑。" >&2
     return 1
   fi
   _state_mkdir_write_pid "$_MUTATION_LOCK_DIR"

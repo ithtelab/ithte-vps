@@ -97,9 +97,9 @@ if grep -q "V0\.1" catalog/tools.tsv; then bad "目录无 V0.1 字样"; else ok 
 
 # 3 CLI 基础
 bin_ver=$(sed -n 's/^VPSDAZI_VERSION="\(.*\)"/\1/p' bin/vpsdazi | head -n1)
-out=$("${BIN[@]}" --version); assert_contains "--version 与 bin 版本一致" "$out" "vpsdazi $bin_ver"
+out=$("${BIN[@]}" --version); assert_contains "--version 与 bin 版本一致" "$out" "iThte VPS $bin_ver"
 out=$("${BIN[@]}" --help); assert_contains "--help 含 toolbox" "$out" "toolbox"
-assert_contains "--help 含 run" "$out" "vpsdazi run"
+assert_contains "--help 含 run" "$out" "vp run"
 assert_contains "--help 含 check --plan" "$out" "check --plan"
 assert_not_contains "--help 无只读预览" "$out" "只读预览"
 "${BIN[@]}" nosuchcmd >/dev/null 2>&1; assert_exit "未知命令退出码2" 2 $?
@@ -277,7 +277,7 @@ out=$(printf '3\n0\n0\n' | "${BIN[@]}"); assert_contains "菜单3命令合集" "
 assert_contains "菜单3七分类" "$out" "07 SSH、安全与时间"
 out=$(printf '4\n0\n' | "${BIN[@]}"); assert_contains "菜单4非入口给提示" "$out" "输入 1 VPS 新机一条龙优化"
 assert_contains "菜单4提示含U/h/0" "$out" "U 卸载、h 详细说明、0 退出"
-out=$(printf 'h\n\n0\n' | "${BIN[@]}"); assert_contains "菜单h详细说明入口" "$out" "详细说明（vpsdazi"
+out=$(printf 'h\n\n0\n' | "${BIN[@]}"); assert_contains "菜单h详细说明入口" "$out" "详细说明（iThte VPS"
 out=$(printf '9\n0\n' | "${BIN[@]}"); assert_contains "菜单未知输入" "$out" "输入 1 VPS 新机一条龙优化"
 assert_contains "菜单未知提示含U/h/0" "$out" "U 卸载、h 详细说明、0 退出"
 out=$(printf '0\n' | "${BIN[@]}"); assert_contains "菜单退出" "$out" "再见"
@@ -361,14 +361,15 @@ unset VPSDAZI_FIXTURE_DIR
 
 # 13 README 与公开文档一致：结构/链接/安装命令/实际 CLI/安全边界语义检查，
 # 不绑定固定版本号与旧排版措辞（版本只在程序与 CHANGELOG 维护）。
-for cmd in "vp check --plan" "vp toolbox" "vp commands" "vp run" "vp wizard" "vp diagnose" "vp history" "vp doctor" "vp update --check" "vp --version"; do
+for cmd in "vp check --plan" "vp toolbox" "vp commands" "vp run" "vp wizard" "vp diagnose" "vp history" "vp doctor" "vp update --check" "vp update" "vp rollback" "vp uninstall" "vp --version"; do
   if grep -qF "$cmd" README.md; then ok "README含 $cmd"; else bad "README含 $cmd"; fi
 done
 for doc in README.md .github/README.md docs/beginner-guide.md; do
-  if grep -Fq 'git clone https://github.com/ithtelab/ithte-vps.git' "$doc" &&
+  if grep -Fq 'https://raw.githubusercontent.com/ithtelab/ithte-vps/main/install.sh' "$doc" &&
+     grep -Fq 'git clone https://github.com/ithtelab/ithte-vps.git' "$doc" &&
      grep -Fq './bin/vp' "$doc" &&
      ! grep -Fq 'raw.githubusercontent.com/johnnyliat/vpsdazi/' "$doc"; then
-    ok "$doc 指向正确的源码入口"
+    ok "$doc 安装地址与源码入口正确"
   else bad "$doc 包含旧安装地址或缺少源码入口"; fi
 done
 if grep -qF "面向 Debian / Ubuntu" README.md; then ok "README 支持 Debian/Ubuntu 版本"; else bad "README 支持版本"; fi
@@ -408,20 +409,14 @@ if grep -q 'sudo -i' core/ui.sh && grep -q 'sudo -i' core/exec.sh && grep -q 'su
 # Ubuntu 22.04/24.04 supported，未测版本仍只读
 if grep -q 'debian|ubuntu) echo "supported"' core/detect.sh; then ok "Debian/Ubuntu全版本supported"; else bad "全版本supported"; fi
 
-# 13b 版本一致性：bin/install/CHANGELOG 顶部一致；README 上游基础版本须与 bin 一致，
-# 只查无预览旧表述（上段已查）。确需临时跳过用 VPSDAZI_SKIP_VERSION_CHECK=1
-# 并在报告注明，不得长期跳过。
+# 13b 版本一致性。所有运行方式均核对版本，正式发布另用真实 Git 提交验证安装包。
 install_ver=$(sed -n 's/^VPSDAZI_RELEASE_VERSION="\(.*\)"/\1/p' install.sh | head -n1)
 changelog_ver=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' CHANGELOG.md | head -n1)
-if [ "${VPSDAZI_SKIP_VERSION_CHECK:-}" = "1" ]; then
-  echo "skip - 版本一致性检查被 VPSDAZI_SKIP_VERSION_CHECK=1 跳过（bin=$bin_ver install=$install_ver CHANGELOG=$changelog_ver，升版后必须去掉跳过重跑）"
-else
-  if [ -n "$bin_ver" ] && [ "$install_ver" = "$bin_ver" ]; then ok "版本一致 install=$bin_ver"; else bad "版本一致 install（bin=$bin_ver install=$install_ver）"; fi
-  if [ -n "$bin_ver" ] && [ "$changelog_ver" = "$bin_ver" ]; then ok "版本一致 CHANGELOG 顶部=$bin_ver"; else bad "版本一致 CHANGELOG 顶部（bin=$bin_ver CHANGELOG=$changelog_ver）"; fi
-  if [ "$bin_ver" = "7.0.7" ]; then ok "版本 7.0.7"; else bad "版本 7.0.7（实际 $bin_ver）"; fi
-fi
+if [ -n "$bin_ver" ] && [ "$install_ver" = "$bin_ver" ]; then ok "版本一致 install=$bin_ver"; else bad "版本一致 install（bin=$bin_ver install=$install_ver）"; fi
+if [ -n "$bin_ver" ] && [ "$changelog_ver" = "$bin_ver" ]; then ok "版本一致 CHANGELOG 顶部=$bin_ver"; else bad "版本一致 CHANGELOG 顶部（bin=$bin_ver CHANGELOG=$changelog_ver）"; fi
+if [[ $bin_ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(bash bin/vp --version) == "iThte VPS $bin_ver" ]]; then ok "独立版本 $bin_ver"; else bad "独立版本与 vp 不符（$bin_ver）"; fi
 if grep -q 'V0\.1' README.md; then bad "README 无 V0.1 旧文案"; else ok "README 无 V0.1 旧文案"; fi
-if [ -n "$bin_ver" ] && grep -qF "vpsdazi 基础版本 $bin_ver" README.md; then ok "README 基础版本号=$bin_ver"; else bad "README 基础版本号与 bin 不一致 $bin_ver"; fi
+if [ -n "$bin_ver" ] && grep -qF "iThte VPS $bin_ver" README.md; then ok "README 独立版本号=$bin_ver"; else bad "README 独立版本号与 bin 不一致 $bin_ver"; fi
 
 # UI Logo 宽度降级与无色（参考源码字形）
 for w in 80 60 40; do
@@ -529,7 +524,7 @@ for w in 80 60 40; do
   fi
 done
 # 非 root 提示行 40 列不溢出（CI #85：闭合标点曾把首行撑到 42 列）
-over=$(COLUMNS=40 NO_COLOR=1 bash -c "source core/ui.sh; ui_paint '1;33' '需要管理员时先 sudo -i 切管理员，再运行 vpsdazi。' 2" | perl -CS -e '$n=0; while(<STDIN>){chomp; $d=0; for $c (split //){ $d += ($c =~ /[\x{1100}-\x{115F}\x{2E80}-\x{A4CF}\x{AC00}-\x{D7A3}\x{F900}-\x{FAFF}\x{FE30}-\x{FE6F}\x{FF00}-\x{FF60}\x{20000}-\x{3FFFD}]/) ? 2 : 1 } $n++ if $d>40 } print $n')
+over=$(COLUMNS=40 NO_COLOR=1 bash -c "source core/ui.sh; ui_paint '1;33' '需要管理员时先 sudo -i 切管理员，再运行 vp。' 2" | perl -CS -e '$n=0; while(<STDIN>){chomp; $d=0; for $c (split //){ $d += ($c =~ /[\x{1100}-\x{115F}\x{2E80}-\x{A4CF}\x{AC00}-\x{D7A3}\x{F900}-\x{FAFF}\x{FE30}-\x{FE6F}\x{FF00}-\x{FF60}\x{20000}-\x{3FFFD}]/) ? 2 : 1 } $n++ if $d>40 } print $n')
 if [ "$over" = "0" ]; then ok "非root提示 40列无超宽"; else bad "非root提示 40列无超宽（$over 行）"; fi
 # 5.1.1 视觉层级：方案表标题/说明、步骤头标签、命令框，80/40 列 NO_COLOR 语义不变
 for w in 80 40; do
@@ -635,7 +630,7 @@ if grep -q 'detect_journal_mb_parse' core/detect.sh; then ok "journal单位换�
 if grep -q 'tool_run_tty rsync -av -n --' core/toolbox.sh && grep -q 'tool_run_tty rsync -av --' core/toolbox.sh; then ok "rsync向导先预览再同步走tty"; else bad "rsync tty"; fi
 
 # shellcheck disable=SC2016 # 字面匹配源码
-if grep -q 'chmod 755 "$STAGING"' install.sh; then ok "staging非root友好"; else bad "staging权限"; fi
+if grep -Eq 'find "[$]STAGING" -type d -exec chmod 0*755' install.sh; then ok "版本目录允许普通用户访问"; else bad "版本目录执行权限"; fi
 if grep -q 'apt-update-degraded' core/exec.sh; then ok "apt坏源降级"; else bad "apt降级"; fi
 if grep -q 'supported-derivative' core/detect.sh && grep -q '面向 Debian / Ubuntu' README.md; then ok "DebianUbuntu全版本"; else bad "全版本"; fi
 if grep -q '未实测继续尝试' core/toolbox.sh; then ok "门禁放宽提示继续"; else bad "门禁放宽"; fi
@@ -657,10 +652,7 @@ out=$(printf '2\n\n0\n0\n' | VPSDAZI_FIXTURE_DIR="$PWD/tests/fixtures/debian13-n
 assert_not_contains "脚本合集空回车不刷提醒" "$out" "请输入列表中的数字"
 if grep -qF '[19]' README.md docs/beginner-guide.md; then bad "文档无向导[19]残留"; else ok "文档无向导[19]残留"; fi
 if grep -qF '任务向导（仅命令行' bin/vpsdazi && grep -qF 'vp wizard new' README.md && ! grep -qF "| 19 |" README.md; then ok "向导只走命令行无19菜单"; else bad "文档向导口径"; fi
-# shellcheck disable=SC2016 # 字面匹配源码
-if grep -q 'cmd_uninstall()' bin/vpsdazi && awk '/^cmd_uninstall\(\)/,/^}/' bin/vpsdazi | grep -q '必须以 root 用户运行此脚本' && awk '/^cmd_uninstall\(\)/,/^}/' bin/vpsdazi | grep -q 'state_mutation_lock'; then ok "卸载root门禁+全局锁"; else bad "卸载root门禁+全局锁"; fi
-# shellcheck disable=SC2016 # 字面匹配源码
-if grep -qF 'git show "$pin:$path"' scripts/check-release.sh && grep -q 'sha256sum' scripts/check-release.sh; then ok "check-release比MANIFEST哈希与PIN树"; else bad "check-release哈希比对"; fi
+# tests/test-update.sh 验证实际卸载门禁和并发锁；test-release.sh 核对 PIN 与清单。
 if grep -q '普通用户装到' core/ui.sh; then bad "ui_home_detail无过时普通用户PATH文案"; else ok "ui_home_detail无过时普通用户PATH文案"; fi
 
 # 13d 上游巡检脚本：--list 覆盖 catalog 全部官方链接（不联网），
@@ -693,7 +685,7 @@ assert_contains "巡检只报告不自动改" "$_up_out" "只报告不自动改"
 rm -rf "$_up_tmp"
 
 # 14 子测试串联：检测 / 执行 / 安装器 / 工具箱 / 黄金屏 / 故障注入 / 兼容矩阵
-for sub in test-detect test-exec test-install test-vp test-toolbox test-terminal-tools test-http-timing \
+for sub in test-detect test-exec test-install test-release test-update test-vp test-toolbox test-terminal-tools test-http-timing \
            test-container-apps test-docker-cli test-library test-on-demand test-commands test-golden test-fault test-compat test-safety test-v6-regression test-v61-regression test-v703-group1 test-v703-group2 test-v703-group3 test-v703-seams test-v704 test-v705 test-v706 test-v707; do
   echo ""
   echo "== 子测试 $sub =="

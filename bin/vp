@@ -1,7 +1,8 @@
 #!/bin/bash
-# iThte VPS 源码入口。与兼容命令共用路径、权限和模块检查。
+# iThte VPS 启动入口。与兼容命令共用路径、权限和模块检查。
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 unset BASH_ENV ENV CDPATH
-self=$(readlink -f -- "$0")
+# 全局入口是软链接。先固定真实版本，再进入同版本后端。
+self=$(readlink -e -- "$0")
 exec /bin/bash "${self%/*}/vpsdazi" --ithte-vps "$@"

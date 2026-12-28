@@ -1888,7 +1888,7 @@ OUT=$(vpscmd_ufw_rule_exists 27182 tcp; echo "rc=$?")
 assert_contains "审阅 show added空确证无规则" "$OUT" "rc=1"
 reset_state
 mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ufw-restore-old\ndeadline_epoch=%s\n' "$(( $(date +%s) - 60 ))" > "$VPSDAZI_STATE_DIR/ufw-disable.state"
+printf 'unit=ithte-vps-ufw-restore-old\ndeadline_epoch=%s\n' "$(( $(date +%s) - 60 ))" > "$VPSDAZI_STATE_DIR/ufw-disable.state"
 run_case 'y\n' vpscmd_fw_ufw_enable
 assert_contains "审阅 遗留UFW state过期仍阻断启用" "$OUT" "仍待恢复"
 assert_log_not_contains "审阅 遗留state未调用enable" '--force enable'
@@ -2023,7 +2023,7 @@ if [ "$(stat -c %u:%g "$TMPROOT/atomic/real-ufw")" = "$_owner_before" ]; then ok
 printf 'IPV6=no\n' > "$TMPROOT/atomic/fail-ufw"; chmod 600 "$TMPROOT/atomic/fail-ufw"
 if vpscmd_atomic_sed "$TMPROOT/atomic/fail-ufw" -E 's/[/x/' 2>/dev/null; then bad "B一#7 坏sed应失败"; else ok "B一#7 坏sed应失败"; fi
 assert_file_contains "B一#7 坏sed原文件不变" "$TMPROOT/atomic/fail-ufw" 'IPV6=no'
-if ls "$TMPROOT/atomic"/.vpsdazi-sed.* >/dev/null 2>&1; then bad "B一#7 失败无临时残留"; else ok "B一#7 失败无临时残留"; fi
+if ls "$TMPROOT/atomic"/.ithte-vps-sed.* >/dev/null 2>&1; then bad "B一#7 失败无临时残留"; else ok "B一#7 失败无临时残留"; fi
 # 一#7b 启用翻 IPV6 走原子写：/etc/default/ufw 是软链接时链接保留
 reset_state
 put "$SYSROOT/etc/default/real-ufw" 'IPV6=no\nDEFAULT_INPUT_POLICY="DROP"\n'
@@ -2041,9 +2041,9 @@ if [ "$(stat -c %a "$SYSROOT/etc/default/real-ufw")" = "640" ]; then ok "B一#7 
 # 一#6 横扫：commands 侧 safety-check After 同含 ufw/ssh.socket/sshd.socket
 reset_state
 if vpscmd_ufw_safety_boot_install; then ok "一#6 commands safety-check boot install成功"; else bad "一#6 commands safety-check boot install成功"; fi
-assert_file_contains "一#6 commands safety-check After含ufw" "$SYSROOT/etc/systemd/system/vpsdazi-safety-check.service" 'ufw.service'
-assert_file_contains "一#6 commands safety-check After含ssh.socket" "$SYSROOT/etc/systemd/system/vpsdazi-safety-check.service" 'ssh.socket'
-assert_file_contains "一#6 commands safety-check After含sshd.socket" "$SYSROOT/etc/systemd/system/vpsdazi-safety-check.service" 'sshd.socket'
+assert_file_contains "一#6 commands safety-check After含ufw" "$SYSROOT/etc/systemd/system/ithte-vps-safety-check.service" 'ufw.service'
+assert_file_contains "一#6 commands safety-check After含ssh.socket" "$SYSROOT/etc/systemd/system/ithte-vps-safety-check.service" 'ssh.socket'
+assert_file_contains "一#6 commands safety-check After含sshd.socket" "$SYSROOT/etc/systemd/system/ithte-vps-safety-check.service" 'sshd.socket'
 
 # 对抗审阅 P1-3/P2-5/P2-10 commands 回归
 reset_state
@@ -2255,7 +2255,7 @@ _EXEC_UFW_WAS_ACTIVE=yes
 # shellcheck disable=SC2329 # 测试桩间接调用
 _exec_ufw_timed_disable() {
   printf '%s\n' "${_EXEC_UFW_WAS_ACTIVE:-unset}" > "$FAKE_STATE/arm_was_active"
-  _EXEC_UFW_TIMER_UNIT="vpsdazi-ufw-restore-test"
+  _EXEC_UFW_TIMER_UNIT="ithte-vps-ufw-restore-test"
   return 0
 }
 # shellcheck disable=SC2317 # 测试桩间接调用

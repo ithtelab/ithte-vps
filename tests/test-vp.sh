@@ -35,11 +35,15 @@ run_vp() { # 预期退出码、标准输入、命令参数
 
 run_vp 0 '' --version
 has 'iThte VPS'
-has '开发版'
+version=$(sed -n 's/^VPSDAZI_VERSION="\([^"]*\)"/\1/p' bin/vpsdazi)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(cat "$out") == "iThte VPS $version" ]] || fail '版本格式不符'
 run_vp 0 '' --help
 has 'vp toolbox search'
 has 'vp run'
 has 'vp update --check'
+has 'vp update '
+has 'vp rollback'
+has 'vp uninstall'
 
 # GNU wc -L 在 UTF-8 环境按终端显示列计数，盲文和方块各占一列。
 [[ $(printf '测⣿█' | wc -L) -eq 4 ]] || fail '当前环境无法正确测量终端显示宽度'
@@ -123,7 +127,7 @@ run_vp 0 $'8\n4\n0\n0\n'
 has '切换彩色与纯文本'
 has '切换完整与精简标题'
 has '运行程序自检'
-has '版本与更新说明'
+has '检查更新'
 has 'https://github.com/ithtelab/ithte-vps'
 
 run_vp 0 '' toolbox search nethogs
@@ -147,6 +151,10 @@ absent 'vpsdazi/main/install.sh'
 run_vp 2 '' update
 has 'https://github.com/ithtelab/ithte-vps'
 absent 'johnnyliat'
+run_vp 2 '' update --check extra
+has '用法'
+run_vp 2 '' update --yes
+has '用法'
 for action in uninstall rollback; do
   run_vp 2 '' "$action"
   has '不会卸载或回退其他安装'

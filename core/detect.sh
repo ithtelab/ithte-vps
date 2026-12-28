@@ -1639,19 +1639,9 @@ detect_config_source() {
     if state_has_records; then D_CONFIG_SOURCE="vpsdazi"; fi
     return 0
   fi
-  # state.sh 还没 source 时按同一约定直接看状态目录
-  # （与 state.sh 契约保持一致：环境变量 > root 的 /var/lib > XDG/家目录）
-  local dir
-  if [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_STATE_DIR:-}" ]; then
-    dir="$VPSDAZI_STATE_DIR"
-  elif [ "$D_IS_ROOT" = "yes" ]; then
-    dir="/var/lib/vpsdazi"
-  elif [ -n "${XDG_STATE_HOME:-}" ]; then
-    dir="$XDG_STATE_HOME/vpsdazi"
-  else
-    dir="${HOME:-/nonexistent}/.local/state/vpsdazi"
-  fi
-  if [ -s "$dir/history.log" ] || [ -s "$dir/managed.tsv" ]; then
+  # 独立载入检测模块时也只看本项目记录，内部来源标识保留兼容。
+  # shellcheck source=core/state.sh
+  if ( . "${BASH_SOURCE[0]%/*}/state.sh" && state_has_records ); then
     D_CONFIG_SOURCE="vpsdazi"
   fi
 }

@@ -2,7 +2,9 @@
 
 [项目首页](../.github/README.md) · [贡献与验证规范](../CONTRIBUTING.md) · [现有目录](../catalog/tools.tsv) · [验收记录](VALIDATION.md)
 
-在 `vp` 首页选择 `2 常用脚本`，或运行 `vp toolbox`。下面的编号只在脚本菜单中生效。查看目录不安装软件，运行前先看工具说明。工具 ID 可用于 `vp run <ID>` 和 `vp toolbox detail <ID>`。
+[安装 iThte VPS](../docs/beginner-guide.md) 后，在 `vp` 首页选择 `2 常用脚本`，或运行 `vp toolbox`。下面的编号只在脚本菜单中生效。浏览目录不安装软件，运行前先看工具说明。工具 ID 可用于 `vp run <ID>` 和 `vp toolbox detail <ID>`。
+
+工具箱自身的版本管理在首页 `8 工具箱设置`。按 `4` 检查更新、`5` 更新程序、`6` 回退到上一版，对应 `vp update --check`、`vp update`、`vp rollback`。更新工具箱不会批量升级第三方程序或替换运行中的容器。
 
 ## 01–10　常用精选
 

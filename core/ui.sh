@@ -526,7 +526,12 @@ ui_pause() { # 结果看完按回车再返回（仅交互终端）
 }
 
 ui_version() {
-  echo "${VPSDAZI_VERSION:-7.0.7}"
+  if [[ -n ${VPSDAZI_VERSION:-} ]]; then printf '%s\n' "$VPSDAZI_VERSION"; return; fi
+  # 单独载入界面时也使用入口声明，避免再次维护一个版本常量。
+  local entry version
+  entry="$(dirname -- "${BASH_SOURCE[0]}")/../bin/vpsdazi"
+  version=$(sed -n 's/^VPSDAZI_VERSION="\([^"]*\)"/\1/p' "$entry" 2>/dev/null) || version=""
+  printf '%s\n' "${version:-未知}"
 }
 
 # yes/no/unknown 转白话；其他值原样输出
@@ -830,14 +835,14 @@ ui_home() {
   ui_home_menu_items
   if [ "$(id -u 2>/dev/null || echo 1000)" != "0" ]; then
     echo ""
-    ui_paint '1;33' '需要管理员时先 sudo -i 切管理员，再运行 vpsdazi。' 2
+    ui_paint '1;33' '需要管理员时先 sudo -i 切管理员，再运行 vp。' 2
   fi
 }
 # 输入 h 时由 bin 调用的详细说明
 ui_home_detail() {
   # 整段走 ui_section/ui_dim 折行：小节标题纯白粗体、正文中灰，
   # 40 列不溢出；九步顺序与一条龙实际执行一致（时间在最前）。
-  ui_title "详细说明（vpsdazi $(ui_version) 正式版）"
+  ui_title "详细说明（iThte VPS $(ui_version) 正式版）"
   [ -n "${_UI_HOME_DETAIL_COUNTS:-}" ] && ui_dim "检查细项：$_UI_HOME_DETAIL_COUNTS" 2
   echo ""
   ui_section "1 VPS 新机一条龙优化"
@@ -861,20 +866,20 @@ ui_home_detail() {
   ui_dim "适合：不熟悉 Linux 命令、想自己看状态管服务查日志的新手。" 4
   echo ""
   ui_section "急救命令"
-  ui_dim "vpsdazi history（恢复备份）· vpsdazi doctor（排查）" 4
+  ui_dim "vp history（恢复备份）· vp doctor（排查）" 4
   echo ""
   ui_section "已有业务时怎么办"
   ui_dim "普通项仍须整体确认；已有软件包升级先预览、单独危险确认；SSH/防火墙危险项逐个确认；Docker 已发布端口、未知监听或 SSH 入口未确认时，防火墙不自动接管（只预览，先逐个确认业务端口）。" 4
   echo ""
-  ui_section "找不到 vpsdazi 命令时"
-  ui_dim "搭子必须 root 运行，安装版命令在 /usr/local/bin/vpsdazi。先 sudo -i 切管理员，再敲 command -v vpsdazi 验证；还是找不到说明没装好或被删了，重跑一行安装命令重新安装即可。不要把搭子装到普通用户家目录再 sudo 运行家目录里的脚本。" 4
+  ui_section "找不到 vp 命令时"
+  ui_dim "搭子必须 root 运行，安装版命令在 /usr/local/bin/vp。先 sudo -i 切管理员，再敲 command -v vp 验证；还是找不到说明没装好或被删了，重跑一行安装命令重新安装即可。不要把搭子装到普通用户家目录再 sudo 运行家目录里的脚本。" 4
   echo ""
   ui_paint '1;37' "原则：自动做该做的，不折腾已经好的；危险操作有保护，操作结束有解释。" 0
 }
 ui_status() {
   detect_collect
   ui_title "本机状态（本命令只查看，不修改系统）"
-  echo "版本：vpsdazi $(ui_version)"
+  echo "版本：iThte VPS $(ui_version)"
   echo "系统：${D_OS_PRETTY:-未知}（$(ui_zh_value "${D_OS_ID:-unknown}") $(ui_zh_value "${D_OS_VERSION:-unknown}")，$(ui_zh_value "${D_ARCH:-unknown}")，内核 $(ui_zh_value "${D_KERNEL:-unknown}")）"
   echo "虚拟化：$(ui_zh_value "${D_VIRT:-unknown}")（决定能不能改内核相关参数；容器里很多参数改不了）"
   echo "CPU：$(ui_zh_value "${D_CPU:-unknown}") 核，负载 $(ui_zh_value "${D_LOAD:-unknown}")"
@@ -904,7 +909,7 @@ ui_status() {
 # catalog 第 2 列 category 只存分类编号 01-10，不再有两段式旧格式。
 # 界面只显示中文分类名，不显示分类编号；交互菜单编号（常用 1-10、
 # 分类 11-18、0 返回）由 bin 负责。任务向导不在交互菜单里，
-# 只走命令行 vpsdazi wizard new|network|xui；候选库/高风险说明、
+# 只走命令行 vp wizard new|network|xui；候选库/高风险说明、
 # 搜索、收藏、最近同样只走命令行（toolbox 20|21、search、fav、recent）。
 
 # 分类编号归一化：1 -> 01，01 -> 01，10 -> 10；非法返回空
@@ -1004,7 +1009,7 @@ ui_tool_card() {
   cat=$(printf '%s' "$line" | cut -f2)
   if ui_tool_is_top "$id"; then top_label="（本类首选推荐）"; fi
   ui_rule
-  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v prog="${TOOL_PROGRAM:-vpsdazi}" -v catname="$(ui_category_name "$cat")" -v top="$top_label" "$UI_AWK_STATUS"'{
+  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v prog="${TOOL_PROGRAM:-vp}" -v catname="$(ui_category_name "$cat")" -v top="$top_label" "$UI_AWK_STATUS"'{
     print "== " $3 "（" id "）" top " · " catname " =="
     print "干什么：" $7
     print "何时用：" $12
@@ -1034,7 +1039,7 @@ ui_tool_card_detail() {
   line=$(awk -F'\t' -v id="$id" '!/^#/ && $1==id{print; exit}' "$CATALOG_FILE")
   if [ -z "$line" ]; then echo "没找到工具：$id"; return 2; fi
   cat=$(printf '%s' "$line" | cut -f2)
-  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v prog="${TOOL_PROGRAM:-vpsdazi}" -v catname="$(ui_category_name "$cat")" "$UI_AWK_STATUS"'{
+  printf '%s\n' "$line" | awk -F'\t' -v id="$id" -v prog="${TOOL_PROGRAM:-vp}" -v catname="$(ui_category_name "$cat")" "$UI_AWK_STATUS"'{
     type_zh=($15=="internal"?"内置":$15=="external"?"第三方":"未标注")
     risk=($17==""?"未标注":$17)
     reviewed=($18==""||$18=="unknown"||$18=="none"?"未标注":$18)
@@ -1243,7 +1248,7 @@ ui_toolbox_saved() {
   if [ "$kind" = "fav" ]; then
     ui_title "我的收藏"
     if [ -z "$ids" ]; then
-      echo "暂无收藏。收藏办法：${TOOL_PROGRAM:-vpsdazi} toolbox fav <工具ID>，例如 ${TOOL_PROGRAM:-vpsdazi} toolbox fav tcpquality。"
+      echo "暂无收藏。收藏办法：${TOOL_PROGRAM:-vp} toolbox fav <工具ID>，例如 ${TOOL_PROGRAM:-vp} toolbox fav tcpquality。"
       return 0
     fi
   else
@@ -1299,7 +1304,7 @@ ui_toolbox_search() {
   echo "搜索「$q」的结果（状态在行末，未开放的不能执行）："
   # shellcheck disable=SC2086  # ID 无空格，按词拆分安全
   ui_tool_id_rows $ids
-  echo "看说明卡：${TOOL_PROGRAM:-vpsdazi} toolbox <工具ID>；运行可执行工具：${TOOL_PROGRAM:-vpsdazi} run <工具ID>。"
+  echo "看说明卡：${TOOL_PROGRAM:-vp} toolbox <工具ID>；运行可执行工具：${TOOL_PROGRAM:-vp} run <工具ID>。"
 }
 
 ui_history() {
@@ -1343,10 +1348,8 @@ ui_history() {
   echo "    自动恢复旧配置，防把自己关在门外。状态文件在就按待恢复处理。"
   echo "  · 手动恢复某个配置文件：先看 backups/ 里对应目录的 manifest.tsv，确认原路径和"
   echo "    修改前校验和，对比有没有手改，再把备份文件放回原路径并验证服务。"
-  echo "  · 程序本身出问题：先敲 vpsdazi rollback 看上一版本是否可回滚；有登记校验"
-  echo "    清单时按提示用安装器 --rollback 回滚，没有上一版本/清单时重跑一行安装修复。"
-  echo "    首次从旧版升级、旧版又对不上内置清单时，那一次升级不可自动回滚。"
-  echo "    （见恢复指南 docs/recovery-guide.md）。卸载、恢复配置、删备份是三件分开的事。"
+  echo "  · 程序更新后出现问题时，运行 vp rollback 校验上一版本，确认后再回退。"
+  echo "    没有可用的上一版本时，重新运行安装命令修复。回退程序不会恢复系统配置。"
   echo ""
   echo "备份分三层：配置恢复、应用恢复（如 3x-ui 数据库）、异地备份。本机副本不是异地容灾，机器坏了本机备份也跟着没。"
   # 备份占用与手动清理（保守版：只提示、手动确认才删，保留最近 10 份，
@@ -1369,7 +1372,7 @@ ui_history() {
           if [ "${VPSDAZI_TEST_MODE:-}" != "1" ] && [ "$(id -u 2>/dev/null || echo 1000)" != "0" ]; then
             echo "清理备份需要管理员权限：先 sudo -i 再运行。没有删除任何备份。"
           elif declare -F state_mutation_lock >/dev/null 2>&1 && [ -z "${_MUTATION_LOCK_FD:-}${_MUTATION_LOCK_DIR:-}" ] && ! state_mutation_lock; then
-            echo "另一个 vpsdazi 正在改系统，没有删除任何备份。"
+            echo "另一个 vp 正在改系统，没有删除任何备份。"
           elif [ -z "${_hist_lock_preheld:-}" ] && declare -F _exec_safety_net_gate >/dev/null 2>&1 && ! _exec_safety_net_gate block; then
             echo "安全网待恢复期间不清理旧备份（可能正是待恢复事务的备份）。没有删除任何备份。"
             if declare -F state_mutation_unlock >/dev/null 2>&1; then state_mutation_unlock; fi
@@ -1406,7 +1409,7 @@ ui_history() {
 }
 
 # ---------- 操作记录与恢复（内部函数，首页无此入口） ----------
-# ui_history 保留 CLI 只读兼容（vpsdazi history）；菜单版不让人研究
+# ui_history 保留 CLI 只读兼容（vp history）；菜单版不让人研究
 # manifest.tsv：数字看结果/记录/备份/变化，数字选备份，先预览将覆盖什么，
 # 危险确认后先备份现状再恢复，恢复后逐文件验证。脱敏报告可导出到状态目录。
 
@@ -1659,6 +1662,8 @@ ui_hist_target() {
 ui_hist_restore_blocked_path() { # orig
   case "$1" in
     /etc/shadow|/etc/gshadow|/etc/passwd|/etc/sudoers|/etc/sudoers.d/*|*/authorized_keys|/var/lib/vpsdazi/*|/usr/local/bin/vpsdazi) return 0 ;;
+    /var/lib/ithte-vps|/var/lib/ithte-vps/*|/usr/local/bin/vp|/usr/local/lib/ithte-vps/*|/usr/local/lib/vpsdazi/*) return 0 ;;
+    /etc/systemd/system/ithte-vps-safety-check.service|/etc/systemd/system/vpsdazi-safety-check.service) return 0 ;;
     /etc/ssh|/etc/ssh/*) return 0 ;;
     /etc/systemd/system/ssh.socket|/etc/systemd/system/sshd.socket|/etc/systemd/system/ssh.service|/etc/systemd/system/sshd.service) return 0 ;;
     /etc/systemd/system/ssh.socket.d/*|/etc/systemd/system/sshd.socket.d/*|/etc/systemd/system/ssh.service.d/*|/etc/systemd/system/sshd.service.d/*) return 0 ;;
@@ -1767,7 +1772,7 @@ _ui_hist_restore_config_locked() {
     return 2
   fi
   if [ "${VPSDAZI_TEST_MODE:-}" != "1" ] && [ "$(id -u 2>/dev/null || echo 1000)" != "0" ]; then
-    echo "恢复系统配置需要管理员权限：用 root 装到 /usr/local 后先 sudo -i 切管理员，再运行 vpsdazi（不要 sudo 家目录脚本）。没有覆盖任何文件。" >&2
+    echo "恢复系统配置需要管理员权限：用 root 装到 /usr/local 后先 sudo -i 切管理员，再运行 vp（不要 sudo 家目录脚本）。没有覆盖任何文件。" >&2
     return 2
   fi
   if ! declare -F confirm_danger >/dev/null 2>&1; then
@@ -1823,7 +1828,7 @@ _ui_hist_restore_config_locked() {
   for i in "${!targets[@]}"; do
     target="${targets[$i]}"; backup_file="${backups[$i]}"
     mkdir -p "$(dirname "$target")" || { restore_ok=0; break; }
-    tmp=$(mktemp "$(dirname "$target")/.vpsdazi-restore.XXXXXX") || { restore_ok=0; break; }
+    tmp=$(mktemp "$(dirname "$target")/.ithte-vps-restore.XXXXXX") || { restore_ok=0; break; }
     if ! cp -a "$backup_file" "$tmp" 2>/dev/null; then
       rm -f "$tmp"; restore_ok=0; break
     fi
@@ -1851,7 +1856,7 @@ _ui_hist_restore_config_locked() {
           echo "回滚未完成：无法删除 $target" >&2; rb_state="failed-rollback-incomplete"
         fi
       elif [ -f "$pre" ]; then
-        rb_tmp=$(mktemp "$(dirname "$target")/.vpsdazi-rollback.XXXXXX" 2>/dev/null) || rb_tmp=""
+        rb_tmp=$(mktemp "$(dirname "$target")/.ithte-vps-rollback.XXXXXX" 2>/dev/null) || rb_tmp=""
         if [ -n "$rb_tmp" ] && cp -a "$pre" "$rb_tmp" 2>/dev/null && mv "$rb_tmp" "$target" 2>/dev/null; then
           if cmp -s "$pre" "$target"; then
             echo "回滚已验证：$target"
@@ -2009,7 +2014,7 @@ ui_hist_ssh_restore() {
         _exec_safety_cancel_state "$f"; rc=$?
         case "$rc" in
           0) echo "这一网自动恢复已取消并验证 timer 与恢复 service 都未执行，状态文件、触发标记与开机检查已清理，新配置保留。" ;;
-          2) echo "这一网已经触发或正在恢复，取消来不及，状态文件保留。不要关当前窗口，先确认还能登录，恢复结果看 vpsdazi doctor。" >&2 ;;
+          2) echo "这一网已经触发或正在恢复，取消来不及，状态文件保留。不要关当前窗口，先确认还能登录，恢复结果看 vp doctor。" >&2 ;;
           *) echo "取消失败或验证未通过（timer/service 状态读不到也算未验证），状态文件保留，不要叠加新改动。确认能登录后重进本页重试，或等自动恢复后核对配置。" >&2 ;;
         esac
       else
@@ -2124,7 +2129,7 @@ ui_report() {
     unknown) docker_pub="无法确认" ;;
     *) docker_pub="有（详情不进脱敏报告）" ;;
   esac
-  echo "VPS 搭子 · 脱敏诊断报告（vpsdazi $(ui_version)）"
+  echo "VPS 搭子 · 脱敏诊断报告（iThte VPS $(ui_version)）"
   echo "（只含下面允许字段；不含密码、私钥、令牌、订阅链接和完整配置，可复制去论坛求助）"
   echo ""
   echo "系统：${D_OS_PRETTY:-未知}，架构 $(ui_zh_value "${D_ARCH:-unknown}")，虚拟化 $(ui_zh_value "${D_VIRT:-unknown}")"
@@ -2219,7 +2224,7 @@ tool_readonly_dns_cert() {
   local domain="${1:-}"
   if [ -z "$domain" ]; then
     if [ ! -t 0 ]; then
-      echo "域名与证书检查需要一个域名：vpsdazi run dns-cert <域名>。非交互终端下不提问。" >&2
+      echo "域名与证书检查需要一个域名：vp run dns-cert <域名>。非交互终端下不提问。" >&2
       return 2
     fi
     ui_prompt '输入要检查的域名（例如 example.com）：'
@@ -2295,14 +2300,14 @@ tool_readonly_dns_cert() {
 
 # 本机配置备份列表：结论汇总 + 最近 10 份，不刷几十条完整路径。
 tool_backup_list() {
-  local dir=""
+  local dir
   if declare -F state_dir >/dev/null 2>&1; then
-    dir="$(state_dir)/backups"
-  elif [ "${VPSDAZI_TEST_MODE:-}" = "1" ] && [ -n "${VPSDAZI_STATE_DIR:-}" ]; then
-    dir="$VPSDAZI_STATE_DIR/backups"
+    dir=$(state_dir) || return 1
   else
-    dir="${XDG_STATE_HOME:-$HOME/.local/state}/vpsdazi/backups"
+    # shellcheck source=core/state.sh
+    dir=$( . "${BASH_SOURCE[0]%/*}/state.sh" && state_dir ) || return 1
   fi
+  dir="$dir/backups"
   echo "== 本机配置备份 =="
   echo "备份目录：$dir"
   if [ ! -d "$dir" ]; then
@@ -2325,7 +2330,7 @@ tool_backup_list() {
       echo "  $(date -d "@${_epoch%.*}" '+%Y-%m-%d %H:%M' 2>/dev/null || echo 时间无法确认)  $_name"
     done
     if [ "$total" -gt 10 ]; then
-      echo "更早的 $((total - 10)) 份不在这里刷屏，目录里都在；恢复用 vpsdazi history 选。"
+      echo "更早的 $((total - 10)) 份不在这里刷屏，目录里都在；恢复用 vp history 选。"
     fi
   fi
   echo "说明：本机副本不是异地容灾，机器坏了备份也跟着没；重要数据另做异地备份。"

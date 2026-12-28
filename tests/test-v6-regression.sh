@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 source core/ui.sh
 source core/exec.sh
 export NO_COLOR=1 COLUMNS=40
-cmd='scp -P 21405 user@203.0.113.10:/home/user/vpsdazi-key-123456/id_ed25519 /tmp/my-key'
+cmd='scp -P 21405 user@203.0.113.10:/home/user/ithte-vps-key-123456/id_ed25519 /tmp/my-key'
 [[ $(ui_command_box "$cmd" | grep -Fxc "$cmd") = 1 ]] || { echo 'FAIL: command physical line'; exit 1; }
 [[ $(_exec_step_order) = '2 4 1 3 5 6 8 7 9' ]] || exit 1
 [[ $(_exec_step_number 8) = 7 ]] || exit 1

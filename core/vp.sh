@@ -1,6 +1,5 @@
 # shellcheck shell=bash
-# iThte VPS 的源码菜单。系统变更、工具分发与恢复仍经原有门禁。
-VP_REPO='https://github.com/ithtelab/ithte-vps'
+# iThte VPS 主菜单。系统变更、工具分发与恢复仍经原有门禁。
 VP_COMPACT=0
 _vp_palette() {
   VP_ICE='' VP_BOLD='' VP_FAINT='' VP_GREEN='' VP_WARM='' VP_END=''
@@ -16,7 +15,7 @@ _vp_palette() {
 
 _vp_brand() {
   if (( VP_COMPACT == 0 && VP_WIDTH >= 76 )); then
-    printf '  %s%s%s  %s%s%s\n' "$VP_ICE" '  ⡠⠔⠒⠒⠢⢄           ' "$VP_END" "$VP_FAINT" "iThte VPS  /  开发版" "$VP_END"
+    printf '  %s%s%s  %s%s%s\n' "$VP_ICE" '  ⡠⠔⠒⠒⠢⢄           ' "$VP_END" "$VP_FAINT" "iThte VPS  /  v$VPSDAZI_VERSION" "$VP_END"
     printf '  %s%s%s  %s%s%s  %s%s%s\n' "$VP_ICE" '⢀⣰⡁⡡⠔⢢ ⠈⡆          ' "$VP_END" "$VP_BOLD" '▀▀ ██████ ██     ██        ' "$VP_END" "$VP_ICE" '██  ██ ██▀▀█▄ ▄█▀▀▀▀' "$VP_END"
     printf '  %s%s%s  %s%s%s  %s%s%s\n' "$VP_ICE" '⠉⠉⠉ ⡠⠊ ⡰⠁    ⣀⡠⠤⡲⠁ ' "$VP_END" "$VP_BOLD" '██   ██   ██▀█▄ ▀██▀▀ ▄███▄' "$VP_END" "$VP_ICE" '██  ██ ██▀▀▀   ▀▀▀█▄' "$VP_END"
     printf '  %s%s%s  %s%s%s  %s%s%s\n' "$VP_ICE" '  ⡔⠉ ⡠⢊⡠⠔⠒⠊⠉⠉⣀⠤⠪⠔⢪⠃' "$VP_END" "$VP_BOLD" '██   ██   ██ ██  ▀█▄▄ ▀█▄▄▄' "$VP_END" "$VP_ICE" ' ▀██▀  ██     ▄▄▄▄█▀' "$VP_END"
@@ -24,7 +23,7 @@ _vp_brand() {
     printf '  %s%s%s  %s%s%s\n' "$VP_ICE" '⠠⠤⠵⠦⠤⠤⠤⠤⠤⠤⠤⠤⠤⠲⠮⠥⠤⠤ ' "$VP_END" "$VP_FAINT" "github.com/ithtelab/ithte-vps" "$VP_END"
   elif (( VP_COMPACT == 0 && VP_WIDTH >= 36 )); then
     printf '%s  ⢀⠴⠒⢦%s      %siThte %sVPS%s\n' "$VP_ICE" "$VP_END" "$VP_BOLD" "$VP_ICE" "$VP_END"
-    printf '%s  ⠛⠋⢠⠎ ⣠⠤⠒⡲%s  %s黑天鹅  /  开发版%s\n' "$VP_ICE" "$VP_END" "$VP_FAINT" "$VP_END"
+    printf '%s  ⠛⠋⢠⠎ ⣠⠤⠒⡲%s  %s黑天鹅  /  v%s%s\n' "$VP_ICE" "$VP_END" "$VP_FAINT" "$VPSDAZI_VERSION" "$VP_END"
     printf '%s  ⠠⠤⠷⠤⠯⠤⠴⠋%s\n' "$VP_ICE" "$VP_END"
   else
     printf '  %siThte %sVPS%s\n' "$VP_BOLD" "$VP_ICE" "$VP_END"
@@ -135,7 +134,7 @@ _vp_overview() {
 _vp_home() {
   local i right n columns pad
   local -a items=('' 新机初始化 常用脚本 日常运维 网络检测 应用部署 安全管理 备份与恢复 工具箱设置)
-  local -a hints=('' '九步配置' '收藏 · 最近' '服务 · 日志' 'IP · 回程' 'Docker · 面板' 'SSH · 防火墙' '数据 · 配置' '显示 · 自检')
+  local -a hints=('' '九步配置' '收藏 · 最近' '服务 · 日志' 'IP · 回程' 'Docker · 面板' 'SSH · 防火墙' '数据 · 配置' '显示 · 更新')
   VP_WIDTH=$(ui_width)
   _vp_palette
   _vp_brand
@@ -199,32 +198,37 @@ _vp_backup_menu() {
   done
 }
 
-_vp_source_info() {
-  echo 'iThte VPS 开发版'
-  echo "$VP_REPO"
-  ui_wrap_text '当前从源码运行，尚未提供独立安装或自动更新。升级前请核对仓库变更。' 2
-}
-
 _vp_settings() {
   local input
   while true; do
     ui_clear
     ui_title_compact '工具箱设置'
-    ui_wrap_text '显示设置只影响当前会话。' 2
+    ui_wrap_text "iThte VPS  v$VPSDAZI_VERSION" 2
     ui_menu_item 1 '切换彩色与纯文本'
     ui_menu_item 2 '切换完整与精简标题'
     ui_menu_item 3 '运行程序自检'
-    ui_menu_item 4 '版本与更新说明'
+    ui_menu_item 4 '检查更新' '只查看版本'
+    if [[ -n $VP_INSTALL_PREFIX ]]; then
+      ui_menu_item 5 '更新 iThte VPS' '确认后安装'
+      ui_menu_item 6 '回退到上一版' '本地校验'
+    fi
     ui_menu_item 0 '返回首页'
     ui_prompt '请选择：'; IFS= read -r input || return 0
     case "$input" in
-      1)
+      1|01)
         if [[ -n ${NO_COLOR+x} ]]; then unset NO_COLOR; else export NO_COLOR=1; fi ;;
-      2) VP_COMPACT=$((1-VP_COMPACT)) ;;
-      3) cmd_doctor; ui_pause ;;
-      4) _vp_source_info; ui_pause ;;
-      0) return 0 ;;
-      *) ui_notice '请输入 0 到 4。'; ui_pause ;;
+      2|02) VP_COMPACT=$((1-VP_COMPACT)) ;;
+      3|03) cmd_doctor; ui_pause ;;
+      4|04) vp_manage update --check; ui_pause ;;
+      5|05|6|06)
+        if [[ $input == *5 ]]; then vp_manage update; else vp_manage rollback; fi
+        if [[ -n $VP_INSTALL_PREFIX && ! $VPSDAZI_HOME -ef $VP_INSTALL_PREFIX/lib/ithte-vps/current ]]; then
+          echo '当前会话已结束，请重新输入 vp。'
+          exit 0
+        fi
+        ui_pause ;;
+      0|00) return 0 ;;
+      *) ui_notice '请输入菜单中的编号。'; ui_pause ;;
     esac
   done
 }
@@ -266,14 +270,11 @@ _vp_main_menu() {
 vp_main() {
   case "${1:-}" in
     '') _vp_main_menu ;;
-    --version|-V|version) echo "iThte VPS 开发版（基于 vpsdazi $VPSDAZI_VERSION）" ;;
-    update) _vp_source_info; [[ ${2:-} == --check ]] || return 2 ;;
-    uninstall|rollback)
-      echo '源码版没有独立安装记录，不会卸载或回退其他安装。' >&2
-      return 2 ;;
+    --version|-V|version) echo "iThte VPS $VPSDAZI_VERSION" ;;
+    update|uninstall|rollback) vp_manage "$@" ;;
     --help|-h|help)
+      echo "iThte VPS  v$VPSDAZI_VERSION"
       cat <<'EOF'
-iThte VPS · 开发版
   vp                        打开主菜单
   vp toolbox                查看精选与完整分类
   vp toolbox 11             查看系统工具
@@ -286,7 +287,11 @@ iThte VPS · 开发版
   vp status                 查看主机状态
   vp history --raw          只看历史
   vp doctor                 程序自检
-  vp update --check         查看源码版本说明
+  vp update --check         只查询独立发行版本
+  vp update                 确认后安装新版本
+  vp rollback               校验并回退到上一版
+  vp uninstall              卸载程序，保留配置与备份
+  vp --version              查看版本
 EOF
       ;;
     toolbox)

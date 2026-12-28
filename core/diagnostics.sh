@@ -54,7 +54,7 @@ diag_recommend() {
   if [ -t 0 ] && [ -t 1 ] && declare -F confirm_yes >/dev/null 2>&1 && declare -F tool_run >/dev/null 2>&1; then
     if confirm_yes "现在打开 $label 吗？"; then tool_run "$tool" || true; fi
   else
-    echo "打开方式：vpsdazi run $tool（或VPS 常用脚本大合集里选它）"
+    echo "打开方式：vp run $tool（或VPS 常用脚本大合集里选它）"
   fi
 }
 
@@ -156,7 +156,7 @@ diagnose() {
     *)
       echo "不认识的症状：$symptom"
       echo "可选：slow disk panel line ssh ipv6 reboot oom"
-      echo "也可以直接运行 vpsdazi，选 2 VPS 常用脚本大合集找对应工具；排查状态用 vpsdazi doctor。"
+      echo "也可以直接运行 vp，选 2 VPS 常用脚本大合集找对应工具；排查状态用 vp doctor。"
       return 2
       ;;
   esac

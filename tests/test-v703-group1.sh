@@ -41,7 +41,7 @@ case "$1" in
       fail2ban|fail2ban.service) v=$(cat "$S/fail2ban-enabled" 2>/dev/null || echo enabled) ;;
       netfilter-persistent) v=$(cat "$S/netfilter-persistent-enabled" 2>/dev/null || echo disabled) ;;
       nftables) v=$(cat "$S/nftables-enabled" 2>/dev/null || echo disabled) ;;
-      vpsdazi-safety-check.service) [ -f "$S/boot-check-enabled" ] && v=enabled || v=disabled ;;
+      ithte-vps-safety-check.service) [ -f "$S/boot-check-enabled" ] && v=enabled || v=disabled ;;
       *) v=enabled ;;
     esac
     echo "$v"; [ "$v" = enabled ] && exit 0; exit 1 ;;
@@ -53,7 +53,7 @@ case "$1" in
       ssh|sshd|ssh.service|sshd.service) v=$(cat "$S/ssh-service-state" 2>/dev/null || echo active) ;;
       ssh.socket|sshd.socket) v=$(cat "$S/ssh-socket-state" 2>/dev/null || echo inactive) ;;
       fail2ban|fail2ban.service) [ -f "$S/fail2ban-active" ] && v=active || v=inactive ;;
-      vpsdazi-*.service) v=inactive ;;
+      ithte-vps-*.service) v=inactive ;;
       *) v=active ;;
     esac
     echo "$v"; [ "$v" = active ] && exit 0; exit 3 ;;
@@ -92,7 +92,7 @@ case "$1" in
       fail2ban|fail2ban.service) echo "$v" > "$S/fail2ban-enabled" ;;
       netfilter-persistent) echo "$v" > "$S/netfilter-persistent-enabled" ;;
       nftables) echo "$v" > "$S/nftables-enabled" ;;
-      vpsdazi-safety-check.service)
+      ithte-vps-safety-check.service)
         if [ "$1" = enable ]; then touch "$S/boot-check-enabled"; else rm -f "$S/boot-check-enabled"; fi ;;
       *.timer)
         if [ "$1" = enable ]; then touch "$S/timer-enabled-$2"; else rm -f "$S/timer-enabled-$2"; fi ;;
@@ -291,7 +291,7 @@ _EXEC_SAFETY_EXPECT_PORTS=22
 touch "$FAKE_STATE/fail-timer-verify-once"
 out=$(_exec_ssh_safety_net_arm "$WORK/conf-a" "$WORK/conf-a.bak" ssh-port 2>&1); rc=$?
 assert_eq 1 "$rc" "P0-03 SSH arm 验证失败返回1"
-assert_contains "$(cat "$FAKE_LOG")" "systemctl stop vpsdazi-ssh-restore-ssh-port-" "P0-03 SSH arm 验证失败停刚挂timer"
+assert_contains "$(cat "$FAKE_LOG")" "systemctl stop ithte-vps-ssh-restore-ssh-port-" "P0-03 SSH arm 验证失败停刚挂timer"
 assert_eq "" "$(ls "$FAKE_STATE"/timer-*.timer 2>/dev/null)" "P0-03 SSH arm 验证失败无孤儿timer残留"
 assert_absent "$(_exec_ssh_state_file ssh-port)" "P0-03 SSH arm 取消已验证不留状态"
 # 取消未验证：保留状态阻断
@@ -301,7 +301,7 @@ _EXEC_SAFETY_EXPECT_PORTS=22
 _exec_ssh_safety_net_arm "$WORK/conf-a" "$WORK/conf-a.bak" ssh-port >/dev/null 2>&1; rc=$?
 assert_eq 1 "$rc" "P0-03 SSH arm 取消未验证返回1"
 assert_exists "$(_exec_ssh_state_file ssh-port)" "P0-03 取消未验证保留状态文件阻断"
-assert_file_contains "$(_exec_ssh_state_file ssh-port)" "unit=vpsdazi-ssh-restore-ssh-port-" "P0-03 保留状态记事务unit"
+assert_file_contains "$(_exec_ssh_state_file ssh-port)" "unit=ithte-vps-ssh-restore-ssh-port-" "P0-03 保留状态记事务unit"
 _exec_safety_net_gate block </dev/null >/dev/null 2>&1; rc=$?
 assert_eq 1 "$rc" "P0-03 保留状态被gate阻断"
 # UFW arm
@@ -309,7 +309,7 @@ reset_case; echo 0 > "$FAKE_STATE/ufw-active"; _EXEC_UFW_WAS_ACTIVE=no
 touch "$FAKE_STATE/fail-timer-verify-once"
 _exec_ufw_timed_disable >/dev/null 2>&1; rc=$?
 assert_eq 1 "$rc" "P0-03 UFW arm 验证失败返回1"
-assert_contains "$(cat "$FAKE_LOG")" "systemctl stop vpsdazi-ufw-restore-" "P0-03 UFW arm 验证失败停timer"
+assert_contains "$(cat "$FAKE_LOG")" "systemctl stop ithte-vps-ufw-restore-" "P0-03 UFW arm 验证失败停timer"
 assert_eq "" "$(ls "$FAKE_STATE"/timer-*.timer 2>/dev/null)" "P0-03 UFW arm 无孤儿timer"
 assert_absent "$VPSDAZI_STATE_DIR/ufw-disable.state" "P0-03 UFW arm 取消已验证不留状态"
 # 快照 arm
@@ -320,14 +320,14 @@ printf '/etc/ssh/sshd_config\tfile\t%s\t644\t-\t-\n' "$(printf 'x\n' | sha256sum
 touch "$FAKE_STATE/fail-timer-verify-once"
 _exec_snapshot_safety_arm "$WORK/pre1" 22 >/dev/null 2>&1; rc=$?
 assert_eq 1 "$rc" "P0-03 快照 arm 验证失败返回1"
-assert_contains "$(cat "$FAKE_LOG")" "systemctl stop vpsdazi-snapshot-restore-" "P0-03 快照 arm 验证失败停timer"
+assert_contains "$(cat "$FAKE_LOG")" "systemctl stop ithte-vps-snapshot-restore-" "P0-03 快照 arm 验证失败停timer"
 assert_eq "" "$(ls "$FAKE_STATE"/timer-*.timer 2>/dev/null)" "P0-03 快照 arm 无孤儿timer"
 # commands 等价实现（exec 不在场子shell）
 reset_case
 touch "$FAKE_STATE/fail-timer-verify-once"
 out=$(bash -c '. core/detect.sh; . core/state.sh; . core/ui.sh; . core/commands.sh; vpscmd_ufw_safety_arm; echo rc=$?' 2>&1)
 assert_contains "$out" "rc=1" "P0-03 commands arm 验证失败返回1"
-assert_contains "$(cat "$FAKE_LOG")" "systemctl stop vpsdazi-ufw-restore-" "P0-03 commands arm 验证失败停timer"
+assert_contains "$(cat "$FAKE_LOG")" "systemctl stop ithte-vps-ufw-restore-" "P0-03 commands arm 验证失败停timer"
 assert_eq "" "$(ls "$FAKE_STATE"/timer-*.timer 2>/dev/null)" "P0-03 commands arm 无孤儿timer"
 reset_case
 touch "$FAKE_STATE/fail-timer-verify-once" "$FAKE_STATE/fail-stop-timer"
@@ -432,9 +432,9 @@ printf '### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 - in\n' > "$VPSDAZI_S
 : > "$VPSDAZI_SYSROOT/etc/ufw/user6.rules"
 _exec_ufw_ipv6_enable_active 22 >/dev/null 2>&1; rc=$?
 assert_eq 0 "$rc" "P0-01 IPV6切换成功"
-assert_contains "$(cat "$FAKE_LOG")" "systemd-run --collect --on-active=5min --unit=vpsdazi-ufw-ipv6-guard-" "P0-01 切换前挂独立guard timer"
+assert_contains "$(cat "$FAKE_LOG")" "systemd-run --collect --on-active=5min --unit=ithte-vps-ufw-ipv6-guard-" "P0-01 切换前挂独立guard timer"
 assert_absent "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state" "P0-01 核对后取消guard状态"
-assert_eq "" "$(ls "$FAKE_STATE"/timer-vpsdazi-ufw-ipv6-guard-*.timer 2>/dev/null)" "P0-01 核对后guard timer已停"
+assert_eq "" "$(ls "$FAKE_STATE"/timer-ithte-vps-ufw-ipv6-guard-*.timer 2>/dev/null)" "P0-01 核对后guard timer已停"
 assert_file_contains "$VPSDAZI_SYSROOT/etc/default/ufw" "IPV6=yes" "P0-01 IPV6=yes生效"
 assert_eq 1 "$(cat "$FAKE_STATE/ufw-active")" "P0-01 切换后UFW active"
 # guard 恢复命令：模拟 kill 窗口（已 disable、IPV6=yes、自启被改）
@@ -542,8 +542,8 @@ reset_case; mkdir -p "$VPSDAZI_SYSROOT/etc/iptables" "$VPSDAZI_STATE_DIR"
 echo enabled > "$FAKE_STATE/netfilter-persistent-enabled"
 printf -- '-P INPUT DROP\n-A INPUT -p tcp --dport 22 -j ACCEPT\n' > "$VPSDAZI_SYSROOT/etc/iptables/rules.v4"
 printf 'Port 22\nPort 2222\n' > "$WORK/dual.conf"
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
-touch "$FAKE_STATE/timer-vpsdazi-ssh-restore-ssh-port-test.timer"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+touch "$FAKE_STATE/timer-ithte-vps-ssh-restore-ssh-port-test.timer"
 _EXEC_SSH_SECOND_CONN=yes; _EXEC_SSH_FW_TYPE=ufw
 out=$(_exec_ssh_close_old_offer "$WORK/dual.conf" no 22 2222 2>&1)
 assert_contains "$out" "双监听" "P0-04 关旧前落盘未确认保留双监听"
@@ -553,7 +553,7 @@ assert_eq "" "${_EXEC_SSH_OLD_CLOSED:-}" "P0-04 旧端口未标已关"
 
 # ============ P1-07 入口绕安全网阻断 ============
 reset_case; mkdir -p "$VPSDAZI_STATE_DIR"
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
 out=$(_exec_safety_net_gate block </dev/null 2>&1); rc=$?
 assert_eq 1 "$rc" "P1-07 gate只读阻断版有待恢复返回1"
 assert_contains "$out" "history" "P1-07 gate阻断指引history取消入口"
@@ -563,7 +563,7 @@ assert_eq 0 "$rc" "P1-07 合法无待恢复gate放行"
 # commands 防火墙改规则入口
 reset_case; echo 1 > "$FAKE_STATE/ufw-active"
 printf '22/tcp ALLOW IN Anywhere\n22/tcp (v6) ALLOW IN Anywhere (v6)\n' > "$FAKE_STATE/ufw-rules"
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
 # 接缝7：开放端口自救放行（明说安全网风险）；删除放行仍阻断
 out=$(printf '8080\ny\n' | vpscmd_fw_rule_change allow tcp 2>&1)
 assert_contains "$(cat "$FAKE_STATE/ufw-rules")" "8080" "接缝7 commands开放端口自救放行已加规则"
@@ -575,12 +575,12 @@ assert_contains "$(cat "$FAKE_STATE/ufw-rules")" "8080/tcp ALLOW IN Anywhere" "P
 assert_contains "$out" "安全网" "P1-07 commands阻断明说安全网"
 # commands 关闭 UFW 入口
 reset_case; echo 1 > "$FAKE_STATE/ufw-active"
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
 out=$(printf 'y\ny\n' | vpscmd_fw_ufw_disable 2>&1)
 assert_eq 1 "$(cat "$FAKE_STATE/ufw-active")" "P1-07 commands关UFW被阻断仍active"
 # toolbox 入口（外部/写入工具）
 reset_case
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
 out=$(tool_run fail2ban </dev/null 2>&1); rc=$?
 assert_eq 2 "$rc" "P1-07 toolbox写入工具被阻断返回2"
 assert_contains "$out" "安全网" "P1-07 toolbox阻断明说安全网"
@@ -589,7 +589,7 @@ out=$(tool_run overview </dev/null 2>&1); rc=$?
 assert_not_contains "$out" "安全网待恢复" "P1-07 合法只读工具不被gate阻断"
 # ui 历史恢复入口
 reset_case; mk_hist "$WORK/hist1" /etc/timezone "Asia/Shanghai"
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
 out=$(ui_hist_restore_config "$WORK/hist1" </dev/null 2>&1); rc=$?
 assert_eq 2 "$rc" "P1-07 ui历史恢复被阻断返回2"
 assert_contains "$out" "安全网" "P1-07 ui阻断明说安全网"
@@ -597,22 +597,22 @@ assert_contains "$out" "安全网" "P1-07 ui阻断明说安全网"
 # guard 恢复已执行但残留状态：复检全齐才清，不齐保留
 reset_case; echo 1 > "$FAKE_STATE/ufw-active"; echo disabled > "$FAKE_STATE/ufw-enabled"
 printf 'IPV6=no\n' > "$WORK/ufw-def.bak"; cp "$WORK/ufw-def.bak" "$VPSDAZI_SYSROOT/etc/default/ufw"
-printf 'unit=vpsdazi-ufw-ipv6-guard-test\nmodule=ufw-ipv6\nboot_was=disabled\ndef=%s\nbak=%s\ndeadline_epoch=%s\nrestore_cmd=true\n' \
+printf 'unit=ithte-vps-ufw-ipv6-guard-test\nmodule=ufw-ipv6\nboot_was=disabled\ndef=%s\nbak=%s\ndeadline_epoch=%s\nrestore_cmd=true\n' \
   "$VPSDAZI_SYSROOT/etc/default/ufw" "$WORK/ufw-def.bak" "$(( $(date +%s) - 10 ))" > "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state"
-touch "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state.vpsdazi-ufw-ipv6-guard-test.fired"
+touch "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state.ithte-vps-ufw-ipv6-guard-test.fired"
 _exec_safety_stale_reverify_clear "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state" >/dev/null 2>&1; rc=$?
 assert_eq 0 "$rc" "P0-01 guard残留复检通过清理"
 assert_absent "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state" "P0-01 guard残留状态已清"
-printf 'unit=vpsdazi-ufw-ipv6-guard-test\nmodule=ufw-ipv6\nboot_was=disabled\ndef=%s\nbak=%s\ndeadline_epoch=%s\nrestore_cmd=true\n' \
+printf 'unit=ithte-vps-ufw-ipv6-guard-test\nmodule=ufw-ipv6\nboot_was=disabled\ndef=%s\nbak=%s\ndeadline_epoch=%s\nrestore_cmd=true\n' \
   "$VPSDAZI_SYSROOT/etc/default/ufw" "$WORK/ufw-def.bak" "$(( $(date +%s) - 10 ))" > "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state"
-touch "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state.vpsdazi-ufw-ipv6-guard-test.fired"
+touch "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state.ithte-vps-ufw-ipv6-guard-test.fired"
 echo 0 > "$FAKE_STATE/ufw-active"
 _exec_safety_stale_reverify_clear "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state" >/dev/null 2>&1; rc=$?
 assert_eq 1 "$rc" "P0-01 guard残留UFW未active不清理"
 assert_exists "$VPSDAZI_STATE_DIR/ufw-ipv6-guard.state" "P0-01 guard残留未验证保留"
 # commands 入口类服务 gate（停 ssh 被阻断）
 reset_case
-printf 'unit=vpsdazi-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
+printf 'unit=ithte-vps-ssh-restore-ssh-port-test\nmodule=ssh-port\ndeadline_epoch=%s\nrestore_cmd=true\n' "$(( $(date +%s) + 600 ))" > "$(_exec_ssh_state_file ssh-port)"
 VPSCMD_SERVICE=ssh.service
 vpscmd_pick_service() { VPSCMD_SERVICE=ssh.service; return 0; }
 out=$(printf 'y\ny\n' | vpscmd_svc_action stop 2>&1)
