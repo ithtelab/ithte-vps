@@ -4,20 +4,20 @@
 set -uo pipefail
 export VPSDAZI_TEST_MODE=1
 VPSDAZI_HOME=$(cd "$(dirname "$0")/.." && pwd) || exit 1
-tmp=$(mktemp -d) || exit 1
-[[ -d "$tmp" && ! -L "$tmp" && "$tmp" == /*/tmp.?????????? ]] || exit 1
-trap 'rm -rf -- "$tmp"' EXIT
-export VPSDAZI_SYSROOT="$tmp/root"
+container_test_dir=$(mktemp -d) || exit 1
+[[ -d "$container_test_dir" && ! -L "$container_test_dir" && "$container_test_dir" == /*/tmp.?????????? ]] || exit 1
+trap 'rm -rf -- "$container_test_dir"' EXIT
+export VPSDAZI_SYSROOT="$container_test_dir/root"
 mock_base="$VPSDAZI_SYSROOT/var/lib/ithte-vps"
-mock_volume="$tmp/volumes/site_data/_data"
-calls="$tmp/calls"
+mock_volume="$container_test_dir/volumes/site_data/_data"
+calls="$container_test_dir/calls"
 mkdir -p "$VPSDAZI_SYSROOT/var/lib" "$mock_volume" || exit 1
 # shellcheck source=core/toolbox.sh
 . "$VPSDAZI_HOME/core/toolbox.sh"
 # shellcheck source=core/tools-containers.sh
 . "$VPSDAZI_HOME/core/tools-containers.sh"
 
-bad() { printf '失败：%s\n' "$1" >&2; cat "$tmp/output" "$calls" >&2; exit 1; }
+bad() { printf '失败：%s\n' "$1" >&2; cat "$container_test_dir/output" "$calls" >&2; exit 1; }
 test_digest=$(printf 'a%.0s' {1..64})
 tool_lock_field() {
   if [[ $2 == sha256 ]]; then echo "${mock_digest-$test_digest}"; return 0; fi
@@ -50,28 +50,28 @@ docker() {
   case "$1 $2" in
     'version --format') echo "${mock_server:-28.0.1}" ;;
     'network create')
-      [[ ${failure:-} != network && ! -e $tmp/net ]] || return 1
+      [[ ${failure:-} != network && ! -e $container_test_dir/net ]] || return 1
       [[ $3 == --driver && $4 == bridge && $5 == --label && $6 == io.ithtelab.gatus.dir="$mock_base"/gatus.* ]] || return 1
       [[ $7 == "ithte-vps-gatus-${6##*.}" && $# == 7 ]] || return 1
-      printf '%s' "${6#*=}" > "$tmp/net"
+      printf '%s' "${6#*=}" > "$container_test_dir/net"
       echo "$mock_nid" ;;
     'network inspect')
-      [[ -f $tmp/net && ${!#} == "$mock_nid" ]] || return 1
-      owner=$(cat "$tmp/net")
+      [[ -f $container_test_dir/net && ${!#} == "$mock_nid" ]] || return 1
+      owner=$(cat "$container_test_dir/net")
       name="ithte-vps-gatus-${owner##*.}"
       if [[ ${failure:-} == foreign ]]; then owner=/not-owned; fi
-      if [[ -f $tmp/state && $(cat "$tmp/state") == running ]]; then peers=$mock_cid; fi
+      if [[ -f $container_test_dir/state && $(cat "$container_test_dir/state") == running ]]; then peers=$mock_cid; fi
       if [[ ${failure:-} == busy ]]; then peers+="other"; fi
       printf '%s|%s|bridge|false|%s|%s\n' "$mock_nid" "$name" "$owner" "$peers" ;;
     'network rm')
-      [[ $3 == "$mock_nid" && ! -e $tmp/state && ${failure:-} != net-rm ]] || return 1
-      if [[ ${failure:-} != net-stale ]]; then rm "$tmp/net"; fi ;;
-    'network ls') if [[ -f $tmp/net ]]; then echo "$mock_nid"; fi ;;
+      [[ $3 == "$mock_nid" && ! -e $container_test_dir/state && ${failure:-} != net-rm ]] || return 1
+      if [[ ${failure:-} != net-stale ]]; then rm "$container_test_dir/net"; fi ;;
+    'network ls') if [[ -f $container_test_dir/net ]]; then echo "$mock_nid"; fi ;;
     'container ls')
-      if [[ -f $tmp/state ]]; then echo "$mock_cid"; fi
+      if [[ -f $container_test_dir/state ]]; then echo "$mock_cid"; fi
       if [[ ${!#} == network=* && ${failure:-} == stopped-peer ]]; then echo other; fi ;;
     'container create')
-      [[ -f $tmp/net && " $* " == *" --network $mock_nid "* && " $* " == *" --pull=never "* ]] || return 1
+      [[ -f $container_test_dir/net && " $* " == *" --network $mock_nid "* && " $* " == *" --pull=never "* ]] || return 1
       while [[ $# -gt 0 ]]; do
         case "$1" in --cidfile) out=$2 ;; --name) name=$2 ;; esac
         shift
@@ -79,26 +79,26 @@ docker() {
       [[ $name == ithte-vps-gatus && $out == "$mock_base"/gatus.*/id && ! -e $out ]] || return 1
       [[ ${failure:-} != create ]] || return 1
       printf '%s' "$mock_cid" > "$out"
-      printf '%s' "${out%/*}" > "$tmp/dir"
-      echo created > "$tmp/state" ;;
+      printf '%s' "${out%/*}" > "$container_test_dir/dir"
+      echo created > "$container_test_dir/state" ;;
     'container inspect')
-      [[ -f $tmp/state && ${!#} == "$mock_cid" ]] || return 1
+      [[ -f $container_test_dir/state && ${!#} == "$mock_cid" ]] || return 1
       if [[ $4 == '{{.State.Status}}' ]]; then
-        cat "$tmp/state"
+        cat "$container_test_dir/state"
       elif [[ $4 == *'.NetworkSettings.Networks'* ]]; then
-        owner=$(cat "$tmp/net") || return 1
-        if [[ $(cat "$tmp/state") == running ]]; then out=$mock_nid; fi
+        owner=$(cat "$container_test_dir/net") || return 1
+        if [[ $(cat "$container_test_dir/state") == running ]]; then out=$mock_nid; fi
         printf 'ithte-vps-gatus-%s|%s,' "${owner##*.}" "$out"
         if [[ ${failure:-} == multinet ]]; then printf 'bridge|extra,'; fi
       else
-        printf '/ithte-vps-gatus|%s|ghcr.io/twin/gatus:v5.0.1@sha256:%s|%s\n' "$(cat "$tmp/dir")" "$test_digest" "$(cat "$tmp/state")"
+        printf '/ithte-vps-gatus|%s|ghcr.io/twin/gatus:v5.0.1@sha256:%s|%s\n' "$(cat "$container_test_dir/dir")" "$test_digest" "$(cat "$container_test_dir/state")"
       fi ;;
     'container start')
       [[ $3 == "$mock_cid" && ${failure:-} != start ]] || return 1
-      echo running > "$tmp/state" ;;
+      echo running > "$container_test_dir/state" ;;
     'container port') echo "${binding:-127.0.0.1:18080}" ;;
-    'container stop') [[ $3 == "$mock_cid" ]] || return 1; echo exited > "$tmp/state" ;;
-    'container rm') [[ ${!#} == "$mock_cid" && ${failure:-} != rm ]] || return 1; rm "$tmp/state" ;;
+    'container stop') [[ $3 == "$mock_cid" ]] || return 1; echo exited > "$container_test_dir/state" ;;
+    'container rm') [[ ${!#} == "$mock_cid" && ${failure:-} != rm ]] || return 1; rm "$container_test_dir/state" ;;
     'image inspect')
       [[ ${failure:-} != pull && ${failure:-} != pulled-empty ]] || return 1
       echo "sha256:$test_digest" ;;
@@ -136,7 +136,7 @@ check() {
   local expected=$1 answer=$2 rc=0
   shift 2
   : > "$calls"
-  tool_container_app "$@" > "$tmp/output" 2>&1 <<< "$answer" || rc=$?
+  tool_container_app "$@" > "$container_test_dir/output" 2>&1 <<< "$answer" || rc=$?
   [[ $rc == "$expected" ]] || bad "$* 返回 $rc，预期 $expected"
   count=$((count+1))
 }
@@ -162,32 +162,32 @@ deploy=$'https://example.org/health\n\ny'
 dep_rc=2 check 2 "$deploy" gatus
 mock_server=27.5.1 check 1 "$deploy" gatus
 [[ ! -e $mock_base ]] || bad '取消或拦截后写入了配置'
-echo running > "$tmp/state"; echo /not-owned > "$tmp/dir"
+echo running > "$container_test_dir/state"; echo /not-owned > "$container_test_dir/dir"
 check 1 $'1\ny' gatus
-[[ $(cat "$tmp/state") == running ]] || bad '误动同名外部服务'
-rm "$tmp/state"
+[[ $(cat "$container_test_dir/state") == running ]] || bad '误动同名外部服务'
+rm "$container_test_dir/state"
 health='{"status":"UP"}:200'
 failure=pull check 1 "$deploy" gatus
 [[ ! -e $mock_base ]] || bad '镜像拉取失败仍创建目录'
 if grep -Fq 'network create' "$calls"; then bad '镜像拉取失败仍创建网络'; fi
 failure=network check 1 "$deploy" gatus
 if grep -Eq 'network rm|container create' "$calls"; then bad '创建网络失败仍有改动'; fi
-[[ ! -e $tmp/net && -z $(find "$mock_base" -mindepth 1 -print -quit) ]] || bad '创建网络失败未回滚'
-echo unrelated > "$tmp/net"
+[[ ! -e $container_test_dir/net && -z $(find "$mock_base" -mindepth 1 -print -quit) ]] || bad '创建网络失败未回滚'
+echo unrelated > "$container_test_dir/net"
 check 1 "$deploy" gatus
-[[ $(cat "$tmp/net") == unrelated ]] || bad '同名网络冲突时误动已有网络'
+[[ $(cat "$container_test_dir/net") == unrelated ]] || bad '同名网络冲突时误动已有网络'
 if grep -Eq 'network rm|container create' "$calls"; then bad '同名网络冲突时仍有改动'; fi
-rm "$tmp/net"
+rm "$container_test_dir/net"
 failure=create check 1 "$deploy" gatus
-[[ ! -e $tmp/net ]] || bad '创建容器失败时未移除空网络'
+[[ ! -e $container_test_dir/net ]] || bad '创建容器失败时未移除空网络'
 failure=start check 1 "$deploy" gatus
 failure=multinet check 1 "$deploy" gatus
 health='{"status":"DOWN"}:200' check 1 "$deploy" gatus
 binding='0.0.0.0:18080' check 1 "$deploy" gatus
-[[ ! -e $tmp/state && ! -e $tmp/net && -z $(find "$mock_base" -mindepth 1 -print -quit) ]] || bad '部署失败未回滚'
+[[ ! -e $container_test_dir/state && ! -e $container_test_dir/net && -z $(find "$mock_base" -mindepth 1 -print -quit) ]] || bad '部署失败未回滚'
 check 0 "$deploy" gatus
-dir=$(cat "$tmp/dir")
-[[ $(cat "$tmp/net") == "$dir" && $(cat "$dir/network-id") == "$mock_nid" ]] || bad '未记录专属网络'
+dir=$(cat "$container_test_dir/dir")
+[[ $(cat "$container_test_dir/net") == "$dir" && $(cat "$dir/network-id") == "$mock_nid" ]] || bad '未记录专属网络'
 grep -Fq -- "--network $mock_nid" "$calls" || bad '没有使用专属网络'
 grep -Fq 'https://example.org/health' "$dir/config.yaml" || bad '站点未写入'
 grep -Fq "ghcr.io/twin/gatus:v5.0.1@sha256:$test_digest" "$calls" || bad '未限制 Gatus 镜像摘要'
@@ -195,44 +195,44 @@ grep -Fq '127.0.0.1:18080:8080' "$calls" || bad '没有限制回环端口'
 grep -Fq 'target=/config/config.yaml,readonly' "$calls" || bad '配置未只读挂载'
 check 2 '' gatus
 check 2 $'1\nn' gatus
-[[ $(cat "$tmp/state") == running ]] || bad '取消操作影响服务'
+[[ $(cat "$container_test_dir/state") == running ]] || bad '取消操作影响服务'
 check 0 $'1\ny' gatus
-[[ $(cat "$tmp/state") == exited && -f $tmp/net ]] || bad '未停止服务或误删网络'
+[[ $(cat "$container_test_dir/state") == exited && -f $container_test_dir/net ]] || bad '未停止服务或误删网络'
 for issue in foreign busy multinet; do
   failure=$issue check 1 $'1\ny' gatus
   if grep -Eq 'container start|network rm' "$calls"; then bad '网络异常仍启动或删除网络'; fi
 done
 printf '%064d' 8 > "$dir/network-id"
 check 1 $'1\ny' gatus
-[[ $(cat "$tmp/state") == exited && -f $tmp/net ]] || bad '网络 ID 不符仍启动服务'
+[[ $(cat "$container_test_dir/state") == exited && -f $container_test_dir/net ]] || bad '网络 ID 不符仍启动服务'
 printf '%s' "$mock_nid" > "$dir/network-id"
 health='bad:200' check 1 $'1\ny' gatus
-[[ $(cat "$tmp/state") == exited ]] || bad '启动后校验失败未恢复停止状态'
+[[ $(cat "$container_test_dir/state") == exited ]] || bad '启动后校验失败未恢复停止状态'
 check 0 $'1\ny' gatus
 check 0 $'1\ny' gatus
 printf '%064d' 8 > "$dir/id"
 check 1 $'2\ny' gatus
-[[ -f $tmp/state ]] || bad '容器归属不符仍删除'
+[[ -f $container_test_dir/state ]] || bad '容器归属不符仍删除'
 printf '%s' "$mock_cid" > "$dir/id"
 check 2 $'2\nn' gatus
-[[ -e $tmp/state && -e $tmp/net ]] || bad '取消移除后仍删除了容器或网络'
+[[ -e $container_test_dir/state && -e $container_test_dir/net ]] || bad '取消移除后仍删除了容器或网络'
 check 0 $'2\ny' gatus
-[[ ! -e $tmp/state && ! -e $tmp/net && -s $dir/config.yaml && -d $dir/data ]] || bad '移除容器时未清理网络或未保留资料'
+[[ ! -e $container_test_dir/state && ! -e $container_test_dir/net && -s $dir/config.yaml && -d $dir/data ]] || bad '移除容器时未清理网络或未保留资料'
 for issue in foreign busy stopped-peer net-rm net-stale; do
   check 0 "$deploy" gatus
   check 0 $'1\ny' gatus
   failure=$issue check 1 $'2\ny' gatus
-  [[ ! -e $tmp/state && -f $tmp/net ]] || bad '移除时误删异常或非空网络'
+  [[ ! -e $container_test_dir/state && -f $container_test_dir/net ]] || bad '移除时误删异常或非空网络'
   if [[ $issue != net-* ]] && grep -Fq 'network rm' "$calls"; then bad '尝试删除归属异常或非空网络'; fi
-  grep -Fq 'network-id' "$tmp/output" || bad '网络未清理却没有提示'
-  rm "$tmp/net"
+  grep -Fq 'network-id' "$container_test_dir/output" || bad '网络未清理却没有提示'
+  rm "$container_test_dir/net"
 done
 for issue in foreign busy; do
   failure=$issue check 1 "$deploy" gatus
-  [[ -e $tmp/net && -f $(cat "$tmp/net")/network-id ]] || bad '部署时网络异常未保留排查信息'
+  [[ -e $container_test_dir/net && -f $(cat "$container_test_dir/net")/network-id ]] || bad '部署时网络异常未保留排查信息'
   if grep -Eq 'network rm|container create' "$calls"; then bad '部署时仍使用或删除异常网络'; fi
-  grep -Fq 'network-id' "$tmp/output" || bad '回滚网络未清理却没有提示'
-  rm "$tmp/net"
+  grep -Fq 'network-id' "$container_test_dir/output" || bad '回滚网络未清理却没有提示'
+  rm "$container_test_dir/net"
 done
 
 backup=$'site_data\ny'
@@ -243,7 +243,7 @@ echo demo > "$mock_volume/entry"
 volume_opts=custom check 1 "$backup" docker-volume-backup
 check 2 $'site_data\nn' docker-volume-backup
 dep_rc=2 check 2 "$backup" docker-volume-backup
-[[ ! -e "$tmp/state" && -z $(find "$mock_base" -name 'backup.*' -print -quit) ]] || bad '取消后启动容器或写入'
+[[ ! -e "$container_test_dir/state" && -z $(find "$mock_base" -name 'backup.*' -print -quit) ]] || bad '取消后启动容器或写入'
 for failure in partial space pull pulled-empty; do
   check 1 "$backup" docker-volume-backup
   if grep -Fq 'docker run' "$calls"; then bad '卷复核异常或空间不足时仍然启动备份'; fi
@@ -266,7 +266,7 @@ grep -Fq 'target=/tmp' "$calls" || bad '未将中间归档限制到预检的分�
 grep -Fq -- '--network none' "$calls" || bad '备份未关闭容器网络'
 if grep -Eq 'docker.sock|container stop' "$calls"; then bad '备份应当不挂控制接口、不停服务'; fi
 if [[ $OSTYPE == linux* ]]; then
-  ln -s "$tmp" "$mock_volume/link" || bad '准备卷链接校验'
+  ln -s "$container_test_dir" "$mock_volume/link" || bad '准备卷链接校验'
   check 1 "$backup" docker-volume-backup
   rm "$mock_volume/link"
   mv "$mock_base" "$mock_base.saved"
