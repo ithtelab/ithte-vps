@@ -11,7 +11,9 @@ export VPSDAZI_SYSROOT="$container_test_dir/root"
 mock_base="$VPSDAZI_SYSROOT/var/lib/ithte-vps"
 mock_volume="$container_test_dir/volumes/site_data/_data"
 calls="$container_test_dir/calls"
+# 模拟系统目录采用固定权限，避免调用方的 umask 让正常路径变成共享可写。
 mkdir -p "$VPSDAZI_SYSROOT/var/lib" "$mock_volume" || exit 1
+chmod 755 "$VPSDAZI_SYSROOT/var" "$VPSDAZI_SYSROOT/var/lib" || exit 1
 # shellcheck source=core/toolbox.sh
 . "$VPSDAZI_HOME/core/toolbox.sh"
 # shellcheck source=core/tools-containers.sh
@@ -162,6 +164,13 @@ deploy=$'https://example.org/health\n\ny'
 dep_rc=2 check 2 "$deploy" gatus
 mock_server=27.5.1 check 1 "$deploy" gatus
 [[ ! -e $mock_base ]] || bad '取消或拦截后写入了配置'
+for parent in "$VPSDAZI_SYSROOT/var" "$VPSDAZI_SYSROOT/var/lib"; do
+  chmod 775 "$parent" || exit 1
+  check 1 "$deploy" gatus
+  [[ ! -e $mock_base ]] || bad '共享可写的上级目录仍创建了配置'
+  grep -q '无法安全创建 Gatus 数据目录' "$container_test_dir/output" || bad '未提示目录权限问题'
+  chmod 755 "$parent" || exit 1
+done
 echo running > "$container_test_dir/state"; echo /not-owned > "$container_test_dir/dir"
 check 1 $'1\ny' gatus
 [[ $(cat "$container_test_dir/state") == running ]] || bad '误动同名外部服务'
